@@ -809,7 +809,7 @@ impl App {
                 }
                 None
             }
-            WM_LBUTTONDOWN => {
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
                 self.press(hwnd, point_from(l));
                 Some(0)
             }
