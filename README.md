@@ -1,20 +1,13 @@
-<p align="center">
-  <a href="media/showcase.webp">
-    <picture>
-      <source media="(prefers-reduced-motion: no-preference)" srcset="media/showcase.webp" type="image/webp">
-      <img src="media/showcase.png" width="1160" alt="native. / Срез — снимки и запись экрана для Windows">
-    </picture>
-  </a>
+<p>
+  <picture>
+    <source media="(prefers-reduced-motion: no-preference)" srcset="media/showcase.webp" type="image/webp">
+    <img src="media/showcase.png" alt="Срез — снимки, разметка и запись экрана" width="1160">
+  </picture>
 </p>
 
-<h1 align="center">Срез</h1>
-<p align="center">Сними нужное, отметь важное и сразу вставь результат в чат.</p>
+Сними нужное, отметь важное и сразу вставь результат в чат.
 
-<p align="center">
-  <a href="https://github.com/native-rs/srez/releases/latest"><strong>Скачать Срез для Windows x64</strong></a> ·
-  <a href="#интерфейс-native">Смотреть новый интерфейс</a> ·
-  <a href="https://github.com/native-rs">Утилиты native.</a>
-</p>
+**[Скачать для Windows x64](https://github.com/native-rs/srez/releases/latest)** · [Снимки интерфейса](#интерфейс-native) · [Каталог native.](https://github.com/native-rs#компоненты)
 
 ## Что можно сделать
 
@@ -37,6 +30,13 @@
 <p align="center">
   <img src="docs/native-setup.webp" alt="Мастер установки Среза" width="518">
 </p>
+
+<details>
+<summary>Разметка и экспорт записи</summary>
+<br>
+<p><img src="docs/native-editor.webp" alt="Разметка выделенной области" width="616"></p>
+<p><img src="docs/native-export.webp" alt="Экспорт записи с выбором формата и обрезкой" width="718"></p>
+</details>
 
 ## Сборка
 
