@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="media/banner.webp" width="960" alt="srez · Сними. Отметь. Отправь.">
+  <img src="media/banner.gif" width="920" alt="srez · Сними. Отметь. Отправь.">
 </p>
 
 <h1 align="center">srez</h1>
