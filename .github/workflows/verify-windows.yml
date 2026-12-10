@@ -1,0 +1,33 @@
+name: Проверка Среза на Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "srez/**"
+      - "srez-ui/**"
+      - "scripts/test-desktop.ps1"
+      - ".github/workflows/verify-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Проверить захват, разметку и экспорт
+        run: cargo test --locked --manifest-path srez/Cargo.toml
+      - name: Собрать приложение
+        run: cargo build --locked --release --manifest-path srez/Cargo.toml
+      - name: Проверить сценарии на рабочем столе
+        shell: pwsh
+        run: |
+          $msi = Join-Path $env:RUNNER_TEMP 'srez-fixture.msi'
+          Invoke-WebRequest -Uri 'https://github.com/svlktv/srez/releases/download/v0.1.11/Srez-0.1.11-x64.msi' -OutFile $msi
+          $exe = (Resolve-Path 'srez/target/release/srez.exe').Path
+          powershell.exe -STA -NoProfile -File scripts/test-desktop.ps1 -Package $msi -Replacement $exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

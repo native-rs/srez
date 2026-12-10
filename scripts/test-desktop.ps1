@@ -1,4 +1,7 @@
-param([Parameter(Mandatory = $true)][string]$Package)
+param(
+    [Parameter(Mandatory = $true)][string]$Package,
+    [string]$Replacement
+)
 $ErrorActionPreference = 'Stop'
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -247,6 +250,9 @@ try {
     if ($extract.ExitCode -notin 0, 3010) { throw "Extracting MSI failed: $($extract.ExitCode)" }
     $binary = Get-ChildItem $root -Recurse -Filter 'Srez.exe' | Select-Object -First 1
     if (!$binary) { throw 'Srez.exe is missing from package.' }
+    if ($Replacement) {
+        Copy-Item -LiteralPath (Resolve-Path -LiteralPath $Replacement) -Destination $binary.FullName -Force
+    }
     $env:LOCALAPPDATA = Join-Path $root 'profile'
     $profileDir = Join-Path $env:LOCALAPPDATA 'Srez'
     $videos = Join-Path $root 'recordings'
