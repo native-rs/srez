@@ -2,7 +2,7 @@
   <a href="media/banner.gif">
     <picture>
       <source media="(prefers-reduced-motion: no-preference)" srcset="media/cover-motion.webp" type="image/webp">
-      <img src="media/cover.png" alt="Срез · Снимок, разметка и запись в одном движении" width="920" height="306">
+      <img src="media/cover.png" alt="Срез · Снимок, разметка и запись в одном движении" width="920">
     </picture>
   </a>
 </p>
@@ -38,7 +38,7 @@
 **От выделения до сообщения.** Выдели нужное окно или фрагмент, размой приватные данные и отправь снимок. Для длинного экрана есть съёмка с прокруткой.
 
 <p align="center">
-  <a href="https://github.com/svlktv/srez/blob/main/docs/demo.gif"><img src="media/current-app.png" width="920" height="495" alt="Захват и разметка в действующем Срезе"></a>
+  <a href="https://github.com/svlktv/srez/blob/main/docs/demo.gif"><img src="media/current-app.png" width="920" alt="Захват и разметка в действующем Срезе"></a>
   <br>
   <a href="https://github.com/svlktv/srez/blob/main/docs/demo.gif">Посмотреть запись экрана</a>
 </p>
