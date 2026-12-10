@@ -1,8 +1,8 @@
 <p align="center">
-  <a href="media/banner.gif">
+  <a href="media/showcase.webp">
     <picture>
-      <source media="(prefers-reduced-motion: no-preference)" srcset="media/cover-motion.webp" type="image/webp">
-      <img src="media/cover.png" alt="Срез · Снимок, разметка и запись в одном движении" width="920">
+      <source media="(prefers-reduced-motion: no-preference)" srcset="media/showcase.webp" type="image/webp">
+      <img src="media/showcase.png" alt="Срез · Снимок, разметка и запись в одном движении" width="1160">
     </picture>
   </a>
 </p>
@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <a href="#возможности">Возможности</a> · <a href="#пример">Сценарий</a> · <a href="#переход-в-native">Переход в native.</a> · <a href="media/banner.gif">Открыть анимацию</a>
+  <a href="#возможности">Возможности</a> · <a href="#пример">Сценарий</a> · <a href="#переход-в-native">Переход в native.</a> · <a href="media/showcase.webp">Открыть анимацию</a> · <a href="media/logo.png">Логотип</a>
 </p>
 
 ## Возможности
