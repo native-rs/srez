@@ -1,4 +1,4 @@
-use crate::config::{Config, Hotkey};
+use crate::config::{Config, Hotkey, Mode};
 use srez_ui::{
     ACCENT, Align, Area, Canvas, FIELD, INK, MUTED, PAPER, RULE, TINT, WASH, WHITE, Weight,
 };
@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use tiny_skia::Pixmap;
 
 pub const WIDTH: i32 = 672;
-pub const HEIGHT: i32 = 506;
+pub const HEIGHT: i32 = 485;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum Section {
@@ -28,10 +28,10 @@ pub enum Control {
     Tab(Section),
     Capture,
     Pin,
-    Mode,
+    ChooseMode(Mode),
     Remember,
     Folder,
-    Fps,
+    ChooseFps(u32),
     Mic,
     Sound,
     Cursor,
@@ -42,65 +42,99 @@ pub enum Control {
 }
 
 const CLOSE: Area = Area(614, 14, 33, 32);
-const UPDATE: Area = Area(446, 431, 201, 34);
+const UPDATE: Area = Area(446, 410, 201, 34);
 
-const CAPTURE: &[Control] = &[
-    Control::Capture,
-    Control::Pin,
-    Control::Mode,
-    Control::Remember,
+const MODES: &[Mode] = &[Mode::Shot, Mode::Edit, Mode::Video, Mode::Scroll];
+const RATES: &[u32] = &[30, 60];
+
+#[derive(Clone, Copy)]
+enum Setting {
+    Control(Control),
+    Mode,
+    Fps,
+}
+
+const CAPTURE: &[Setting] = &[
+    Setting::Control(Control::Capture),
+    Setting::Control(Control::Pin),
+    Setting::Mode,
+    Setting::Control(Control::Remember),
 ];
-const VIDEO: &[Control] = &[
-    Control::Folder,
-    Control::Fps,
-    Control::Mic,
-    Control::Sound,
-    Control::Cursor,
+const VIDEO: &[Setting] = &[
+    Setting::Control(Control::Folder),
+    Setting::Fps,
+    Setting::Control(Control::Mic),
+    Setting::Control(Control::Sound),
+    Setting::Control(Control::Cursor),
 ];
-const WINDOWS: &[Control] = &[
-    Control::Autorun,
-    Control::SnippingShortcut,
-    Control::Snipping,
+const WINDOWS: &[Setting] = &[
+    Setting::Control(Control::Autorun),
+    Setting::Control(Control::SnippingShortcut),
+    Setting::Control(Control::Snipping),
 ];
 
 impl Section {
-    fn controls(self) -> &'static [Control] {
+    fn controls(self) -> &'static [Setting] {
         match self {
             Self::Capture => CAPTURE,
             Self::Video => VIDEO,
             Self::Windows => WINDOWS,
         }
     }
-
-    fn caption(self) -> &'static str {
-        match self {
-            Self::Capture => "Быстрые действия",
-            Self::Video => "Файлы и звук",
-            Self::Windows => "Интеграция с Windows",
-        }
-    }
 }
 
 fn row(index: usize) -> Area {
-    Area(28, 153 + index as i32 * 51, 616, 51)
+    Area(28, 125 + index as i32 * 51, 616, 51)
+}
+
+fn mode_choice(area: Area, index: usize) -> Area {
+    Area(
+        area.0 + area.2 - 336 + index as i32 * 84,
+        area.1 + 9,
+        80,
+        33,
+    )
+}
+
+fn fps_choice(area: Area, index: usize) -> Area {
+    Area(
+        area.0 + area.2 - 164 + index as i32 * 82,
+        area.1 + 9,
+        78,
+        33,
+    )
 }
 
 pub fn hit(section: Section, x: i32, y: i32) -> Option<Control> {
-    [(CLOSE, Control::Close), (UPDATE, Control::Update)]
+    let fixed = [(CLOSE, Control::Close), (UPDATE, Control::Update)]
         .into_iter()
         .chain(
             SECTIONS
                 .iter()
                 .map(|&(tab, _, area)| (area, Control::Tab(tab))),
         )
-        .chain(
-            section
-                .controls()
-                .iter()
-                .enumerate()
-                .map(|(index, &control)| (row(index), control)),
-        )
-        .find_map(|(area, control)| area.contains(x, y).then_some(control))
+        .find_map(|(area, control)| area.contains(x, y).then_some(control));
+    fixed.or_else(|| {
+        let (index, setting) = section
+            .controls()
+            .iter()
+            .enumerate()
+            .find(|(index, _)| row(*index).contains(x, y))?;
+        let area = row(index);
+        match *setting {
+            Setting::Control(control) => Some(control),
+            Setting::Mode => MODES.iter().enumerate().find_map(|(i, &mode)| {
+                mode_choice(area, i)
+                    .contains(x, y)
+                    .then_some(Control::ChooseMode(mode))
+            }),
+            Setting::Fps => RATES.iter().enumerate().find_map(|(i, &fps)| {
+                fps_choice(area, i)
+                    .contains(x, y)
+                    .then_some(Control::ChooseFps(fps))
+            }),
+        }
+    })
 }
 
 pub struct View<'a> {
@@ -139,11 +173,6 @@ impl Control {
                 None,
                 Button(binding(view.pin, view.listen == Some(true)).into()),
             ),
-            Self::Mode => (
-                "Открывать в режиме",
-                None,
-                button(config.default_mode.label()),
-            ),
             Self::Remember => (
                 "Запоминать последний режим",
                 None,
@@ -153,11 +182,6 @@ impl Control {
                 "Папка сохранения",
                 config.folder.to_str(),
                 button("Изменить"),
-            ),
-            Self::Fps => (
-                "Частота кадров",
-                None,
-                Button(format!("{} FPS", config.fps).into()),
             ),
             Self::Mic => ("Записывать микрофон", None, Switch(config.mic)),
             Self::Sound => ("Записывать звук системы", None, Switch(config.sound)),
@@ -187,7 +211,11 @@ impl Control {
                     "Отключить запуск"
                 }),
             ),
-            Self::Close | Self::Tab(_) | Self::Update => unreachable!("not a setting row"),
+            Self::Close
+            | Self::Tab(_)
+            | Self::Update
+            | Self::ChooseMode(_)
+            | Self::ChooseFps(_) => unreachable!("not a setting row"),
         }
     }
 }
@@ -207,7 +235,7 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
     let art = ART.get_or_init(|| {
         Pixmap::decode_png(include_bytes!("../assets/settings-cover.png")).expect("settings mark")
     });
-    surface.picture(Area(24, 7, 48, 48), art);
+    surface.picture(Area(25, 10, 44, 44), art);
     text(
         &mut surface,
         Area(75, 0, 495, 63),
@@ -225,13 +253,8 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
     surface.line(&[(28., 106.), (644., 106.)], RULE, 1.);
     for &(section, title, area) in SECTIONS {
         let active = section == view.section;
-        if active || hovered(Control::Tab(section)) {
-            surface.rounded(
-                Area(area.0, area.1, area.2, 33),
-                7.,
-                if active { TINT } else { WASH },
-                None,
-            );
+        if hovered(Control::Tab(section)) && !active {
+            surface.rounded(Area(area.0, area.1, area.2, 33), 7., WASH, None);
         }
         surface.text(
             Area(area.0, area.1, area.2, 33),
@@ -246,17 +269,58 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         }
     }
 
-    text(
-        &mut surface,
-        Area(28, 117, 616, 33),
-        view.section.caption(),
-        14.,
-        Weight::Demi,
-        MUTED,
-    );
-    for (index, &control) in view.section.controls().iter().enumerate() {
+    for (index, &setting) in view.section.controls().iter().enumerate() {
         let area = row(index);
         let Area(x, y, w, h) = area;
+        match setting {
+            Setting::Mode => {
+                text(
+                    &mut surface,
+                    Area(x, y, 250, h),
+                    "Начальный режим",
+                    14.,
+                    Weight::Medium,
+                    INK,
+                );
+                for (i, &mode) in MODES.iter().enumerate() {
+                    choice(
+                        &mut surface,
+                        mode_choice(area, i),
+                        mode.label(),
+                        view.config.default_mode == mode,
+                        hovered(Control::ChooseMode(mode)),
+                    );
+                }
+            }
+            Setting::Fps => {
+                text(
+                    &mut surface,
+                    Area(x, y, 250, h),
+                    "Частота кадров",
+                    14.,
+                    Weight::Medium,
+                    INK,
+                );
+                for (i, &fps) in RATES.iter().enumerate() {
+                    choice(
+                        &mut surface,
+                        fps_choice(area, i),
+                        &format!("{fps} FPS"),
+                        view.config.fps == fps,
+                        hovered(Control::ChooseFps(fps)),
+                    );
+                }
+            }
+            Setting::Control(_) => {}
+        }
+        let Setting::Control(control) = setting else {
+            surface.line(
+                &[(x as f32, (y + h) as f32), ((x + w) as f32, (y + h) as f32)],
+                RULE,
+                1.,
+            );
+            continue;
+        };
         let (heading, detail, value) = control.content(view);
         let over = hovered(control);
         if over {
@@ -325,11 +389,11 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         }
     }
 
-    surface.rounded(Area(0, 421, WIDTH, 85), 0., FIELD, None);
-    surface.line(&[(0., 421.), (672., 421.)], RULE, 1.);
+    surface.rounded(Area(0, 400, WIDTH, 85), 0., FIELD, None);
+    surface.line(&[(0., 400.), (672., 400.)], RULE, 1.);
     text(
         &mut surface,
-        Area(28, 431, 388, 34),
+        Area(28, 410, 388, 34),
         &format!("Срез {} · native.", view.version),
         12.,
         Weight::Medium,
@@ -343,7 +407,7 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         false,
     );
     if !view.status.is_empty() {
-        surface.paragraph(Area(28, 468, 615, 36), view.status, 12., MUTED);
+        surface.paragraph(Area(28, 447, 615, 36), view.status, 12., MUTED);
     }
     Some(surface.finish())
 }
@@ -357,6 +421,25 @@ fn text(
     color: srez_ui::Rgb,
 ) {
     surface.text(area, label, size, weight, color, Align::Left);
+}
+
+fn choice(surface: &mut Canvas, area: Area, label: &str, active: bool, hover: bool) {
+    if active || hover {
+        surface.rounded(
+            area,
+            5.,
+            if active { TINT } else { WASH },
+            active.then_some(ACCENT),
+        );
+    }
+    surface.text(
+        area,
+        label,
+        12.,
+        if active { Weight::Demi } else { Weight::Medium },
+        INK,
+        Align::Center,
+    );
 }
 
 fn button(surface: &mut Canvas, area: Area, label: &str, over: bool, active: bool) {

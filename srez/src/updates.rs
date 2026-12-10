@@ -48,7 +48,7 @@ impl State {
     }
     pub fn label(&self) -> String {
         match self {
-            Self::Idle => "Проверить".into(),
+            Self::Idle => "Проверить обновления".into(),
             Self::Checking => "Проверяем…".into(),
             Self::Available(r) => format!("Обновить до {}", r.version),
             Self::Downloading(_) => "Загрузка…".into(),

@@ -1514,10 +1514,10 @@ impl App {
                     Control::Close | Control::Tab(_) => unreachable!(),
                     Control::Capture => Action::Hotkey(false),
                     Control::Pin => Action::Hotkey(true),
-                    Control::Mode => Action::Mode,
+                    Control::ChooseMode(mode) => Action::DefaultMode(mode),
                     Control::Remember => Action::Remember,
                     Control::Folder => Action::Folder,
-                    Control::Fps => Action::Fps,
+                    Control::ChooseFps(fps) => Action::Fps(fps),
                     Control::Mic => Action::Mic,
                     Control::Sound => Action::Sound,
                     Control::Cursor => Action::Cursor,
@@ -2047,13 +2047,8 @@ impl App {
                 hotkey::listen(true);
                 invalidate(self.settings);
             }
-            Action::Mode => {
-                self.config.default_mode = match self.config.default_mode {
-                    Mode::Shot => Mode::Edit,
-                    Mode::Edit => Mode::Video,
-                    Mode::Video => Mode::Scroll,
-                    Mode::Scroll => Mode::Shot,
-                };
+            Action::DefaultMode(mode) => {
+                self.config.default_mode = mode;
                 self.persist();
                 invalidate(self.settings);
             }
@@ -2062,8 +2057,8 @@ impl App {
                 self.persist();
                 invalidate(self.settings);
             }
-            Action::Fps => {
-                self.config.fps = if self.config.fps == 30 { 60 } else { 30 };
+            Action::Fps(fps) => {
+                self.config.fps = fps;
                 self.persist();
                 invalidate(self.settings);
             }

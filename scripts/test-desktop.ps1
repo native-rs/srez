@@ -286,14 +286,22 @@ try {
     $settings = [SrezDesktop]::Bounds((Get-Window 'settings'))
     $settingsScale = $settings.Width / 672.0
     Save-View 'settings-capture' $settings
+    [SrezDesktop]::Click($settings.X + 515 * $settingsScale, $settings.Y + 250 * $settingsScale)
+    Wait-Until 'video mode is selected directly' {
+        (Get-Content (Join-Path $profileDir 'settings.json') -Raw | ConvertFrom-Json).default_mode -eq 'Video'
+    }
+    [SrezDesktop]::Click($settings.X + 348 * $settingsScale, $settings.Y + 250 * $settingsScale)
+    Wait-Until 'screenshot mode is selected directly' {
+        (Get-Content (Join-Path $profileDir 'settings.json') -Raw | ConvertFrom-Json).default_mode -eq 'Shot'
+    }
     [SrezDesktop]::Click($settings.X + 176 * $settingsScale, $settings.Y + 82 * $settingsScale)
     Save-View 'settings-video' $settings
-    [SrezDesktop]::Click($settings.X + 554 * $settingsScale, $settings.Y + 327 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 554 * $settingsScale, $settings.Y + 304 * $settingsScale)
     Wait-Until 'system sound control on the recording tab persists' {
         $settingsFile = Join-Path $profileDir 'settings.json'
         (Get-Content $settingsFile -Raw | ConvertFrom-Json).sound -eq $true
     }
-    [SrezDesktop]::Click($settings.X + 554 * $settingsScale, $settings.Y + 327 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 554 * $settingsScale, $settings.Y + 304 * $settingsScale)
     Wait-Until 'system sound setting switches back' {
         (Get-Content (Join-Path $profileDir 'settings.json') -Raw | ConvertFrom-Json).sound -eq $false
     }

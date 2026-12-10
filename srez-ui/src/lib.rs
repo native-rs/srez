@@ -3,20 +3,20 @@ use std::sync::OnceLock;
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
 
 pub type Rgb = (u8, u8, u8);
-pub const PAPER: Rgb = (255, 255, 255);
-pub const INK: Rgb = (22, 29, 49);
-pub const MUTED: Rgb = (86, 97, 122);
-pub const RULE: Rgb = (221, 227, 239);
-pub const FIELD: Rgb = (248, 250, 254);
-pub const WASH: Rgb = (239, 243, 251);
-pub const ACCENT: Rgb = (49, 66, 180);
-pub const ACCENT_HOVER: Rgb = (35, 49, 151);
+pub const PAPER: Rgb = (252, 251, 249);
+pub const INK: Rgb = (37, 34, 30);
+pub const MUTED: Rgb = (97, 91, 83);
+pub const RULE: Rgb = (221, 216, 208);
+pub const FIELD: Rgb = (248, 246, 242);
+pub const WASH: Rgb = (238, 234, 227);
+pub const ACCENT: Rgb = (48, 43, 38);
+pub const ACCENT_HOVER: Rgb = (72, 64, 56);
 pub const WHITE: Rgb = (255, 255, 255);
-pub const TINT: Rgb = (233, 239, 255);
-pub const DANGER: Rgb = (190, 33, 75);
-pub const DANGER_WASH: Rgb = (255, 237, 244);
-pub const GRAPHITE: Rgb = (28, 35, 56);
-pub const CHANNEL: Rgb = (245, 248, 254);
+pub const TINT: Rgb = (236, 230, 221);
+pub const DANGER: Rgb = (154, 43, 39);
+pub const DANGER_WASH: Rgb = (249, 235, 231);
+pub const GRAPHITE: Rgb = (35, 33, 30);
+pub const CHANNEL: Rgb = (246, 244, 240);
 
 #[derive(Clone, Copy)]
 pub struct Area(pub i32, pub i32, pub i32, pub i32);

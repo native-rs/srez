@@ -706,7 +706,7 @@ impl App {
                 }
             }
             if let Some((_, geometry)) = shape {
-                let dark = (28, 29, 33);
+                let dark = srez_ui::GRAPHITE;
                 let light = srez_ui::WHITE;
                 let size = s(7).max(5);
                 let handle = |p: Point| {

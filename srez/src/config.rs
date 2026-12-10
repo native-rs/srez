@@ -62,7 +62,7 @@ impl Mode {
             Self::Shot => "Снимок",
             Self::Edit => "Разметка",
             Self::Video => "Видео",
-            Self::Scroll => "Длинный снимок",
+            Self::Scroll => "Прокрутка",
         }
     }
 }
@@ -132,7 +132,7 @@ impl Default for Config {
             highlight_width: 22,
             blur_width: 44,
             blur_strength: 15,
-            palette_version: 1,
+            palette_version: 2,
             mark_color: crate::capture::COLORS[0],
             custom_color: (194, 68, 46),
             last_mode: Mode::Shot,
@@ -197,18 +197,24 @@ impl Config {
     }
 
     fn migrate_palette(&mut self) {
-        if self.palette_version == 0 {
-            use crate::capture::{COLORS, LEGACY_COLORS};
-            if self.mark_color != self.custom_color {
+        use crate::capture::{COLORS, LEGACY_COLORS};
+
+        if self.palette_version >= 2 {
+            return;
+        }
+        if self.mark_color != self.custom_color {
+            if self.palette_version == 0 {
                 if let Some(index) = LEGACY_COLORS
                     .iter()
                     .position(|color| *color == self.mark_color)
                 {
                     self.mark_color = COLORS[index];
                 }
+            } else if self.mark_color == (0, 101, 255) {
+                self.mark_color = COLORS[3];
             }
-            self.palette_version = 1;
         }
+        self.palette_version = 2;
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
@@ -276,6 +282,20 @@ mod tests {
         custom.migrate_palette();
         assert_eq!(custom.mark_color, (251, 99, 106));
     }
+    #[test]
+    fn migrating_blue_preset_keeps_a_custom_blue() {
+        let mut preset: Config =
+            serde_json::from_str(r#"{"palette_version":1,"mark_color":[0,101,255]}"#).unwrap();
+        preset.migrate_palette();
+        assert_eq!(preset.mark_color, crate::capture::COLORS[3]);
+        let mut custom: Config = serde_json::from_str(
+            r#"{"palette_version":1,"mark_color":[0,101,255],"custom_color":[0,101,255]}"#,
+        )
+        .unwrap();
+        custom.migrate_palette();
+        assert_eq!(custom.mark_color, (0, 101, 255));
+    }
+
     #[test]
     fn restoring_windows_preserves_a_custom_capture_binding_and_the_pin_binding() {
         let mut config = Config {

@@ -1,0 +1,114 @@
+name: Выпуск для Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - release-version
+      - release-revision
+      - .github/workflows/release.yml
+    tags:
+      - v*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: srez-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: packages
+        with:
+          path: dist/
+          key: srez-windows-${{ hashFiles('srez/**', 'srez-ui/**', 'srez-setup/**', 'release-version', 'release-revision', 'scripts/build-*.sh') }}
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends msitools wixl nasm
+        if: steps.packages.outputs.cache-hit != 'true'
+      - run: ./scripts/build-release.sh
+        if: steps.packages.outputs.cache-hit != 'true'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: srez-windows
+          path: dist/
+          if-no-files-found: error
+  test-install:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: srez-windows
+          path: dist/
+      - name: Проверить установку в обычной учётной записи
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $installerPolicy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
+          New-Item -Path $installerPolicy -Force | Out-Null
+          New-ItemProperty -Path $installerPolicy -Name DisableMSI -PropertyType DWord -Value 0 -Force | Out-Null
+          $version = (Get-Content release-version -Raw).Trim()
+          Copy-Item "dist/Srez-$version-x64.msi" 'scripts/current.msi'
+          $published = gh release list --limit 100 --exclude-drafts --exclude-pre-releases --json tagName,isLatest
+          if ($LASTEXITCODE) { throw 'Could not list releases.' }
+          $releases = $published | ConvertFrom-Json
+          $baseline = ($releases | Where-Object isLatest | Select-Object -First 1).tagName
+          if (!$baseline -and $env:GITHUB_REPOSITORY -eq 'native-rs/srez') {
+            Invoke-WebRequest -Uri 'https://github.com/svlktv/srez/releases/download/v0.1.11/Srez-0.1.11-x64.msi' -OutFile 'scripts/previous.msi'
+          }
+          if ($baseline -and $baseline -ne "v$version") {
+            gh release download $baseline --pattern 'Srez-*-x64.msi' --output 'scripts/previous.msi'
+            if ($LASTEXITCODE) { throw 'Could not download the installed-version test fixture.' }
+          }
+          $oldest = ($releases | Where-Object {
+            $_.tagName -match '^v\d+\.\d+\.\d+$' -and [version]$_.tagName.Substring(1) -lt [version]$version
+          } | Sort-Object { [version]$_.tagName.Substring(1) } | Select-Object -First 1).tagName
+          if ($oldest -and $oldest -ne $baseline) {
+            gh release download $oldest --pattern 'Srez-*-x64.msi' --output 'scripts/older.msi'
+            if ($LASTEXITCODE) { throw 'Could not download the skipped-version test fixture.' }
+          }
+          ./scripts/test-install.ps1
+      - name: Проверить захват и запись на рабочем столе Windows
+        shell: pwsh
+        run: |
+          $package = (Resolve-Path scripts/current.msi).Path
+          powershell.exe -STA -NoProfile -File scripts/test-desktop.ps1 -Package $package
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+  publish:
+    needs: test-install
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: srez-windows
+          path: dist/
+      - name: Опубликовать выпуск
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(cat release-version)"
+          tag="v$version"
+          setup="dist/SrezSetup-$version-x64.exe"
+          package="dist/Srez-$version-x64.msi"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release $tag already exists."
+            exit 0
+          fi
+          gh release create "$tag" "$setup#Установщик Windows x64" "$package#MSI для Windows x64" \
+            --target "$GITHUB_SHA" --title "Срез $version" --latest \
+            --notes "Снимки, разметка и запись экрана для Windows. Для установки скачай SrezSetup-$version-x64.exe."
+          gh release view "$tag" --json url,assets,tagName

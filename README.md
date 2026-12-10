@@ -1,8 +1,8 @@
 <p align="center">
-  <a href="docs/native-srez.webp">
+  <a href="media/showcase.webp">
     <picture>
-      <source media="(prefers-reduced-motion: no-preference)" srcset="docs/native-srez.webp" type="image/webp">
-      <img src="docs/native-srez.png" width="1120" alt="native. / Срез — снимки и запись экрана для Windows">
+      <source media="(prefers-reduced-motion: no-preference)" srcset="media/showcase.webp" type="image/webp">
+      <img src="media/showcase.png" width="1160" alt="native. / Срез — снимки и запись экрана для Windows">
     </picture>
   </a>
 </p>
@@ -11,7 +11,7 @@
 <p align="center">Сними нужное, отметь важное и сразу вставь результат в чат.</p>
 
 <p align="center">
-  <a href="https://github.com/svlktv/srez/releases/latest"><strong>Скачать стабильную версию</strong></a> ·
+  <a href="https://github.com/native-rs/srez/releases/latest"><strong>Скачать Срез для Windows x64</strong></a> ·
   <a href="#интерфейс-native">Смотреть новый интерфейс</a> ·
   <a href="https://github.com/native-rs">Утилиты native.</a>
 </p>
@@ -28,28 +28,18 @@
 
 ## Интерфейс native.
 
-Белая панель захвата, отдельные инструменты разметки, шкала обрезки под записью. В настройках три вкладки для захвата, записи и Windows.
+Захват запускается из трея или горячей клавишей. Выбери область, чтобы скопировать снимок, открыть разметку или начать запись.
 
 <p align="center">
   <img src="docs/native-settings.webp" alt="Настройки захвата в Срезе" width="672">
 </p>
 
-<details>
-<summary>Разметка и экспорт записи</summary>
-<br>
-<p align="center"><img src="docs/native-editor.webp" alt="Панель разметки выбранной области" width="616"></p>
-<p align="center"><img src="docs/native-export.webp" alt="Экспорт записи с обрезкой и выбором формата" width="718"></p>
-</details>
-
-<details>
-<summary>Настройки записи и установщик</summary>
-<br>
-<p align="center"><img src="docs/native-settings-video.webp" alt="Настройки записи" width="672"></p>
-<p align="center"><img src="docs/native-setup.webp" alt="Окно установки Среза" width="552"></p>
-</details>
+<p align="center">
+  <img src="docs/native-setup.webp" alt="Мастер установки Среза" width="518">
+</p>
 
 ## Сборка
 
 Скрипт [scripts/build-release.sh](scripts/build-release.sh) собирает Срез, мастер установки и MSI для Windows x64 на Linux с Rust, WiX-совместимыми инструментами и NASM. Приложение лежит в `srez/`, общий рендер интерфейса — в `srez-ui/`, мастер установки — в `srez-setup/`.
 
-Рендер знака и его варианты для Windows создаёт [scripts/render-srez-mark.py](scripts/render-srez-mark.py).
+Варианты утверждённого знака для Windows создаёт [scripts/render-srez-mark.py](scripts/render-srez-mark.py).

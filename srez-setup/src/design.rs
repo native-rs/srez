@@ -6,16 +6,16 @@ use srez_ui::{
 use std::sync::OnceLock;
 use tiny_skia::Pixmap;
 
-pub const WIDTH: i32 = 552;
-pub const HEIGHT: i32 = 570;
+pub const WIDTH: i32 = 518;
+pub const HEIGHT: i32 = 404;
 
-const CLOSE: Area = Area(504, 15, 32, 32);
-const FIELD_AREA: Area = Area(32, 215, 488, 43);
-const DESKTOP: Area = Area(32, 281, 488, 48);
-const START: Area = Area(32, 329, 488, 48);
-const NATIVE: Area = Area(32, 377, 488, 48);
-const PRIMARY: Area = Area(362, 502, 158, 42);
-const SECONDARY: Area = Area(32, 502, 178, 42);
+const CLOSE: Area = Area(471, 9, 32, 32);
+const FIELD_AREA: Area = Area(24, 126, 470, 40);
+const DESKTOP: Area = Area(24, 187, 470, 36);
+const START: Area = Area(24, 223, 470, 36);
+const NATIVE: Area = Area(24, 259, 470, 36);
+const PRIMARY: Area = Area(350, 343, 144, 39);
+const SECONDARY: Area = Area(24, 343, 178, 39);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -129,58 +129,49 @@ pub fn render(
     let mut surface = Canvas::new(width, height, WIDTH, HEIGHT)?;
     let control = Control { hover, focus };
     let installing = matches!(page, Page::Installing { .. });
-    surface.line(&[(0., 62.), (552., 62.)], RULE, 1.);
+    surface.picture(Area(24, 8, 34, 34), cover());
     text(
         &mut surface,
-        Area(32, 0, 159, 62),
-        "native. / Срез",
-        15.,
+        Area(64, 0, 164, 50),
+        "Срез",
+        14.,
         Weight::Demi,
         INK,
     );
+    surface.line(&[(24., 50.), (494., 50.)], RULE, 1.);
     if !installing {
         if control.active(Action::Close) {
             surface.rounded(
                 CLOSE,
-                7.,
+                5.,
                 WASH,
                 (focus == Some(Action::Close)).then_some(ACCENT),
             );
         }
-        surface.line(&[(515., 26.), (525., 36.)], MUTED, 1.4);
-        surface.line(&[(525., 26.), (515., 36.)], MUTED, 1.4);
+        surface.line(&[(482., 20.), (492., 30.)], MUTED, 1.4);
+        surface.line(&[(492., 20.), (482., 30.)], MUTED, 1.4);
     }
 
-    let (heading, detail) = match page {
-        Page::Options { updating: true, .. } => (
-            "Обновить Срез",
-            "Папка и ярлыки сохранятся. Перед обновлением закрой Срез в трее.",
-        ),
-        Page::Options { .. } => (
-            "Установить Срез",
-            "Выбери папку и настрой запуск в Windows.",
-        ),
-        Page::Installing { updating: true, .. } => {
-            ("Обновляем Срез", "Windows заменяет файлы приложения.")
-        }
-        Page::Installing { .. } => ("Устанавливаем Срез", "Windows копирует файлы приложения."),
-        Page::Done { existed: true, .. } => ("Срез уже установлен", ""),
-        Page::Done { updated: true, .. } => ("Срез обновлён", ""),
-        Page::Done { .. } => ("Срез установлен", ""),
-        Page::Failed { .. } => ("Установка прервалась", ""),
+    let heading = match page {
+        Page::Options { updating: true, .. } => "Обновление Среза",
+        Page::Options { .. } => "Установка Среза",
+        Page::Installing { updating: true, .. } => "Обновляем Срез",
+        Page::Installing { .. } => "Устанавливаем Срез",
+        Page::Done { existed: true, .. } => "Срез уже установлен",
+        Page::Done { updated: true, .. } => "Срез обновлён",
+        Page::Done { .. } => "Срез установлен",
+        Page::Failed { .. } => "Установка прервалась",
     };
     text(
         &mut surface,
-        Area(32, 93, 396, 51),
+        Area(24, 57, 470, 39),
         heading,
-        34.,
+        25.,
         Weight::Demi,
         INK,
     );
-    surface.paragraph(Area(32, 144, 370, 49), detail, 14., MUTED);
-    surface.picture(Area(423, 78, 105, 105), cover());
-    surface.rounded(Area(0, 476, WIDTH, 94), 0., FIELD, None);
-    surface.line(&[(0., 476.), (552., 476.)], RULE, 1.);
+    surface.rounded(Area(0, 325, WIDTH, 79), 0., FIELD, None);
+    surface.line(&[(0., 325.), (518., 325.)], RULE, 1.);
 
     match page {
         Page::Options {
@@ -192,7 +183,7 @@ pub fn render(
         } => {
             text(
                 &mut surface,
-                Area(32, 185, 383, 26),
+                Area(24, 102, 470, 22),
                 "Папка установки",
                 13.,
                 Weight::Demi,
@@ -205,11 +196,11 @@ pub fn render(
                 if folder_active { FIELD } else { PAPER },
                 Some(if folder_active { ACCENT } else { RULE }),
             );
-            let limit = if *updating { 454. } else { 360. };
+            let limit = if *updating { 435. } else { 350. };
             let path = surface.shorten_path(folder, limit, 13.);
             text(
                 &mut surface,
-                Area(46, 215, limit as i32, 43),
+                Area(36, 126, limit as i32, 40),
                 &path,
                 13.,
                 Weight::Regular,
@@ -217,14 +208,14 @@ pub fn render(
             );
             if !updating {
                 surface.text(
-                    Area(414, 215, 104, 43),
+                    Area(384, 126, 109, 40),
                     "Изменить",
                     13.,
                     Weight::Demi,
                     ACCENT,
                     Align::Center,
                 );
-                switch(
+                option(
                     &mut surface,
                     DESKTOP,
                     "Создать ярлык на рабочем столе",
@@ -232,7 +223,7 @@ pub fn render(
                     Action::Desktop,
                     &control,
                 );
-                switch(
+                option(
                     &mut surface,
                     START,
                     "Запускать при входе в Windows",
@@ -241,7 +232,10 @@ pub fn render(
                     &control,
                 );
             }
-            switch(
+            if *updating {
+                surface.paragraph(Area(25, 187, 456, 58), "Закрой Срез в трее перед продолжением. Настройки и папка установки сохранятся.", 13., MUTED);
+            }
+            option(
                 &mut surface,
                 NATIVE,
                 "Отключить штатные «Ножницы»",
@@ -251,7 +245,7 @@ pub fn render(
             );
             text(
                 &mut surface,
-                Area(32, 429, 485, 25),
+                Area(50, 296, 444, 21),
                 "Вернуть «Ножницы» можно в настройках Среза.",
                 12.,
                 Weight::Regular,
@@ -279,30 +273,23 @@ pub fn render(
             );
         }
         Page::Installing { seconds, .. } => {
-            surface.rounded(Area(32, 221, 488, 8), 4., WASH, None);
-            let position = (183. * (1. - (seconds * 3.).cos())) as i32;
-            surface.rounded(Area(32 + position, 221, 122, 8), 4., ACCENT, None);
+            text(
+                &mut surface,
+                Area(24, 106, 470, 26),
+                "Windows копирует файлы приложения.",
+                13.,
+                Weight::Regular,
+                MUTED,
+            );
+            surface.rounded(Area(24, 148, 470, 6), 3., WASH, None);
+            let position = (174. * (1. - (seconds * 3.).cos())) as i32;
+            surface.rounded(Area(24 + position, 148, 122, 6), 3., ACCENT, None);
         }
         Page::Done { note, .. } => {
-            surface.rounded(Area(32, 191, 488, 108), 10., FIELD, Some(RULE));
-            if let Some(note) = note {
-                surface.paragraph(Area(48, 210, 449, 73), note, 14., MUTED);
-            } else {
-                text(
-                    &mut surface,
-                    Area(48, 203, 448, 32),
-                    "Первая съёмка",
-                    15.,
-                    Weight::Demi,
-                    INK,
-                );
-                surface.paragraph(
-                    Area(48, 239, 441, 47),
-                    "Открой Срез и нажми горячие клавиши, указанные в его настройках.",
-                    14.,
-                    MUTED,
-                );
-            }
+            let detail = note.unwrap_or(
+                "Значок Среза появится в трее. Через него можно открыть захват и настройки.",
+            );
+            surface.paragraph(Area(24, 108, 465, 104), detail, 14., MUTED);
             button(
                 &mut surface,
                 SECONDARY,
@@ -322,8 +309,8 @@ pub fn render(
         }
         Page::Failed { message, log } => {
             let error = srez_ui::DANGER;
-            surface.rounded(Area(32, 191, 488, 178), 10., srez_ui::DANGER_WASH, None);
-            surface.paragraph(Area(48, 211, 448, 138), message, 14., error);
+            surface.rounded(Area(24, 108, 470, 169), 10., srez_ui::DANGER_WASH, None);
+            surface.paragraph(Area(39, 121, 438, 143), message, 14., error);
             if *log {
                 button(
                     &mut surface,
@@ -361,7 +348,7 @@ fn text(
     surface.text(area, label, size, weight, color, Align::Left);
 }
 
-fn switch(
+fn option(
     surface: &mut Canvas,
     area: Area,
     label: &str,
@@ -378,31 +365,29 @@ fn switch(
         );
     }
     let Area(x, y, w, h) = area;
-    surface.line(
-        &[(x as f32, (y + h) as f32), ((x + w) as f32, (y + h) as f32)],
-        RULE,
-        1.,
+    let box_area = Area(x + 2, y + 9, 17, 17);
+    surface.rounded(
+        box_area,
+        3.,
+        if enabled { ACCENT } else { PAPER },
+        Some(if enabled { ACCENT } else { MUTED }),
     );
+    if enabled {
+        let x = x as f32;
+        let y = y as f32;
+        surface.line(
+            &[(x + 6., y + 17.), (x + 9.5, y + 20.), (x + 15., y + 13.5)],
+            WHITE,
+            1.5,
+        );
+    }
     text(
         surface,
-        Area(x + 2, y, w - 84, h),
+        Area(x + 26, y, w - 26, h),
         label,
         14.,
         Weight::Medium,
         INK,
-    );
-    let bg = if enabled { ACCENT } else { WASH };
-    surface.rounded(
-        Area(x + w - 48, y + 13, 44, 22),
-        11.,
-        bg,
-        (!enabled).then_some(RULE),
-    );
-    surface.rounded(
-        Area(x + w - if enabled { 24 } else { 44 }, y + 16, 16, 16),
-        8.,
-        WHITE,
-        (!enabled).then_some(RULE),
     );
 }
 
