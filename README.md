@@ -35,6 +35,13 @@
 </p>
 
 <details>
+<summary>Разметка и экспорт записи</summary>
+<br>
+<p align="center"><img src="docs/native-editor.webp" alt="Панель разметки выбранной области" width="616"></p>
+<p align="center"><img src="docs/native-export.webp" alt="Экспорт записи с обрезкой и выбором формата" width="718"></p>
+</details>
+
+<details>
 <summary>Настройки записи и установщик</summary>
 <br>
 <p align="center"><img src="docs/native-settings-video.webp" alt="Настройки записи" width="672"></p>
