@@ -56,7 +56,18 @@ fn main() {
                 eprintln!("missing preview path");
                 std::process::exit(2);
             };
-            if let Err(error) = settings::preview(std::path::Path::new(&path)) {
+            if let Err(error) = settings::preview(
+                std::path::Path::new(&path),
+                match args
+                    .next()
+                    .and_then(|mode| mode.into_string().ok())
+                    .as_deref()
+                {
+                    Some("video") => settings::Section::Video,
+                    Some("windows") => settings::Section::Windows,
+                    _ => settings::Section::Capture,
+                },
+            ) {
                 eprintln!("{error}");
                 std::process::exit(1);
             }

@@ -6,6 +6,7 @@ on:
     paths:
       - "srez/**"
       - "srez-ui/**"
+      - "srez-setup/**"
       - "scripts/test-desktop.ps1"
       - ".github/workflows/verify-windows.yml"
   workflow_dispatch:
@@ -29,5 +30,13 @@ jobs:
           $msi = Join-Path $env:RUNNER_TEMP 'srez-fixture.msi'
           Invoke-WebRequest -Uri 'https://github.com/svlktv/srez/releases/download/v0.1.11/Srez-0.1.11-x64.msi' -OutFile $msi
           $exe = (Resolve-Path 'srez/target/release/srez.exe').Path
-          powershell.exe -STA -NoProfile -File scripts/test-desktop.ps1 -Package $msi -Replacement $exe
+          $screenshots = Join-Path $env:RUNNER_TEMP 'srez-windows-preview'
+          powershell.exe -STA -NoProfile -File scripts/test-desktop.ps1 -Package $msi -Replacement $exe -Screenshots $screenshots
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Снимки нового интерфейса
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: srez-windows-preview
+          path: ${{ runner.temp }}/srez-windows-preview
+          if-no-files-found: ignore

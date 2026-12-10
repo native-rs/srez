@@ -1,17 +1,31 @@
 use crate::config::{Config, Hotkey};
 use srez_ui::{
-    ACCENT, ACCENT_HOVER, Align, Area, Canvas, FIELD, INK, MUTED, PAPER, RULE, TINT, WASH, WHITE,
-    Weight,
+    ACCENT, Align, Area, Canvas, FIELD, INK, MUTED, PAPER, RULE, TINT, WASH, WHITE, Weight,
 };
 use std::sync::OnceLock;
 use tiny_skia::Pixmap;
 
-pub const WIDTH: i32 = 852;
-pub const HEIGHT: i32 = 660;
+pub const WIDTH: i32 = 672;
+pub const HEIGHT: i32 = 506;
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum Section {
+    #[default]
+    Capture,
+    Video,
+    Windows,
+}
+
+const SECTIONS: &[(Section, &str, Area)] = &[
+    (Section::Capture, "Захват", Area(28, 66, 94, 40)),
+    (Section::Video, "Запись", Area(129, 66, 94, 40)),
+    (Section::Windows, "Windows", Area(230, 66, 94, 40)),
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Control {
     Close,
+    Tab(Section),
     Capture,
     Pin,
     Mode,
@@ -27,46 +41,70 @@ pub enum Control {
     Update,
 }
 
-const CLOSE: Area = Area(783, 32, 38, 38);
-const CAPTURE: Area = Area(236, 161, 168, 34);
-const PIN: Area = Area(236, 208, 168, 34);
-const MODE: Area = Area(236, 255, 168, 34);
-const REMEMBER: Area = Area(298, 302, 106, 34);
-const FOLDER: Area = Area(458, 153, 340, 62);
-const FPS: Area = Area(700, 225, 98, 34);
-const MIC: Area = Area(458, 265, 150, 34);
-const SOUND: Area = Area(618, 265, 180, 34);
-const CURSOR: Area = Area(688, 306, 110, 34);
-const AUTORUN: Area = Area(299, 432, 105, 34);
-const SHORTCUT: Area = Area(48, 510, 356, 34);
-const SNIPPING: Area = Area(458, 491, 340, 34);
-const UPDATE: Area = Area(579, 584, 241, 36);
+const CLOSE: Area = Area(614, 14, 33, 32);
+const UPDATE: Area = Area(446, 431, 201, 34);
 
-const CONTROLS: &[(Area, Control)] = &[
-    (CLOSE, Control::Close),
-    (CAPTURE, Control::Capture),
-    (PIN, Control::Pin),
-    (MODE, Control::Mode),
-    (REMEMBER, Control::Remember),
-    (FOLDER, Control::Folder),
-    (FPS, Control::Fps),
-    (MIC, Control::Mic),
-    (SOUND, Control::Sound),
-    (CURSOR, Control::Cursor),
-    (AUTORUN, Control::Autorun),
-    (SHORTCUT, Control::SnippingShortcut),
-    (SNIPPING, Control::Snipping),
-    (UPDATE, Control::Update),
+const CAPTURE: &[Control] = &[
+    Control::Capture,
+    Control::Pin,
+    Control::Mode,
+    Control::Remember,
+];
+const VIDEO: &[Control] = &[
+    Control::Folder,
+    Control::Fps,
+    Control::Mic,
+    Control::Sound,
+    Control::Cursor,
+];
+const WINDOWS: &[Control] = &[
+    Control::Autorun,
+    Control::SnippingShortcut,
+    Control::Snipping,
 ];
 
-pub fn hit(x: i32, y: i32) -> Option<Control> {
-    CONTROLS
-        .iter()
-        .find(|(area, _)| area.contains(x, y))
-        .map(|&(_, control)| control)
+impl Section {
+    fn controls(self) -> &'static [Control] {
+        match self {
+            Self::Capture => CAPTURE,
+            Self::Video => VIDEO,
+            Self::Windows => WINDOWS,
+        }
+    }
+
+    fn caption(self) -> &'static str {
+        match self {
+            Self::Capture => "Быстрые действия",
+            Self::Video => "Файлы и звук",
+            Self::Windows => "Интеграция с Windows",
+        }
+    }
+}
+
+fn row(index: usize) -> Area {
+    Area(28, 153 + index as i32 * 51, 616, 51)
+}
+
+pub fn hit(section: Section, x: i32, y: i32) -> Option<Control> {
+    [(CLOSE, Control::Close), (UPDATE, Control::Update)]
+        .into_iter()
+        .chain(
+            SECTIONS
+                .iter()
+                .map(|&(tab, _, area)| (area, Control::Tab(tab))),
+        )
+        .chain(
+            section
+                .controls()
+                .iter()
+                .enumerate()
+                .map(|(index, &control)| (row(index), control)),
+        )
+        .find_map(|(area, control)| area.contains(x, y).then_some(control))
 }
 
 pub struct View<'a> {
+    pub section: Section,
     pub config: &'a Config,
     pub capture: Option<Hotkey>,
     pub pin: Option<Hotkey>,
@@ -80,235 +118,78 @@ pub struct View<'a> {
     pub version: &'a str,
 }
 
-pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
-    let mut surface = Canvas::new(w, h, WIDTH, HEIGHT)?;
-    let config = view.config;
-    let hovered = |control| view.hover == Some(control);
-    static ART: OnceLock<Pixmap> = OnceLock::new();
-    let art = ART.get_or_init(|| {
-        Pixmap::decode_png(include_bytes!("../assets/settings-cover.png")).expect("settings cover")
-    });
-    surface.picture(Area(32, 24, 64, 64), art);
-    surface.text(
-        Area(113, 24, 590, 40),
-        "Настройки Среза",
-        32.,
-        Weight::Demi,
-        INK,
-        Align::Left,
-    );
-    surface.text(
-        Area(115, 64, 592, 22),
-        "Захват, запись и горячие клавиши",
-        14.,
-        Weight::Regular,
-        MUTED,
-        Align::Left,
-    );
+enum Value<'a> {
+    Switch(bool),
+    Button(std::borrow::Cow<'a, str>),
+}
 
-    surface.rounded(
-        CLOSE,
-        11.,
-        if hovered(Control::Close) { WASH } else { FIELD },
-        Some(RULE),
-    );
-    surface.line(&[(796., 45.), (808., 57.)], INK, 1.5);
-    surface.line(&[(808., 45.), (796., 57.)], INK, 1.5);
-
-    card(&mut surface, Area(24, 105, 394, 251), "Захват");
-    card(&mut surface, Area(434, 105, 394, 251), "Запись и файлы");
-
-    for (area, control, title, caption, selected) in [
-        (
-            CAPTURE,
-            Control::Capture,
-            "Открыть захват",
-            binding(view.capture, view.listen == Some(false)),
-            view.listen == Some(false),
-        ),
-        (
-            PIN,
-            Control::Pin,
-            "Закрепить снимок",
-            binding(view.pin, view.listen == Some(true)),
-            view.listen == Some(true),
-        ),
-        (
-            MODE,
-            Control::Mode,
-            "Начальный режим",
-            config.default_mode.label().to_owned(),
-            false,
-        ),
-    ] {
-        row(&mut surface, 48, 177, area, title);
-        pill(&mut surface, area, &caption, selected, hovered(control));
+impl Control {
+    fn content<'a>(self, view: &'a View<'_>) -> (&'static str, Option<&'a str>, Value<'a>) {
+        use Value::{Button, Switch};
+        let button = |label: &'static str| Button(label.into());
+        let config = view.config;
+        match self {
+            Self::Capture => (
+                "Открыть захват",
+                None,
+                Button(binding(view.capture, view.listen == Some(false)).into()),
+            ),
+            Self::Pin => (
+                "Закрепить последний снимок",
+                None,
+                Button(binding(view.pin, view.listen == Some(true)).into()),
+            ),
+            Self::Mode => (
+                "Открывать в режиме",
+                None,
+                button(config.default_mode.label()),
+            ),
+            Self::Remember => (
+                "Запоминать последний режим",
+                None,
+                Switch(config.remember_mode),
+            ),
+            Self::Folder => (
+                "Папка сохранения",
+                config.folder.to_str(),
+                button("Изменить"),
+            ),
+            Self::Fps => (
+                "Частота кадров",
+                None,
+                Button(format!("{} FPS", config.fps).into()),
+            ),
+            Self::Mic => ("Записывать микрофон", None, Switch(config.mic)),
+            Self::Sound => ("Записывать звук системы", None, Switch(config.sound)),
+            Self::Cursor => ("Записывать указатель", None, Switch(config.cursor)),
+            Self::Autorun => ("Запускать Срез при входе", None, Switch(config.autorun)),
+            Self::SnippingShortcut => (
+                "Win + Shift + S",
+                Some(if !config.take_snipping_shortcut {
+                    "Открывает штатные «Ножницы»"
+                } else if view.hook_ok {
+                    "Открывает Срез"
+                } else {
+                    "Срезу не удалось занять сочетание"
+                }),
+                button(if config.take_snipping_shortcut {
+                    "Вернуть Windows"
+                } else {
+                    "Назначить Срезу"
+                }),
+            ),
+            Self::Snipping => (
+                "Штатные «Ножницы»",
+                Some(view.snipping_label),
+                button(if view.snipping_blocked {
+                    "Разрешить запуск"
+                } else {
+                    "Отключить запуск"
+                }),
+            ),
+            Self::Close | Self::Tab(_) | Self::Update => unreachable!("not a setting row"),
+        }
     }
-    row(
-        &mut surface,
-        48,
-        247,
-        REMEMBER,
-        "Запоминать последний режим",
-    );
-    toggle(
-        &mut surface,
-        REMEMBER,
-        config.remember_mode,
-        hovered(Control::Remember),
-    );
-
-    let folder_path = config.folder.to_string_lossy();
-    let folder_path = surface.shorten_path(folder_path.as_ref(), 228., 12.);
-    surface.rounded(
-        FOLDER,
-        12.,
-        if hovered(Control::Folder) {
-            WASH
-        } else {
-            PAPER
-        },
-        Some(if hovered(Control::Folder) {
-            ACCENT
-        } else {
-            RULE
-        }),
-    );
-    surface.text(
-        Area(471, 159, 220, 21),
-        "Папка сохранения",
-        13.,
-        Weight::Medium,
-        INK,
-        Align::Left,
-    );
-    surface.text(
-        Area(471, 183, 228, 22),
-        &folder_path,
-        12.,
-        Weight::Regular,
-        MUTED,
-        Align::Left,
-    );
-    surface.text(
-        Area(699, 153, 89, 62),
-        "Изменить",
-        13.,
-        Weight::Demi,
-        ACCENT,
-        Align::Center,
-    );
-    row(&mut surface, 458, 226, FPS, "Частота кадров");
-    pill(
-        &mut surface,
-        FPS,
-        &format!("{} FPS", config.fps),
-        false,
-        hovered(Control::Fps),
-    );
-    pill(
-        &mut surface,
-        MIC,
-        "Микрофон",
-        config.mic,
-        hovered(Control::Mic),
-    );
-    pill(
-        &mut surface,
-        SOUND,
-        "Звук системы",
-        config.sound,
-        hovered(Control::Sound),
-    );
-    row(&mut surface, 458, 220, CURSOR, "Записывать указатель");
-    toggle(
-        &mut surface,
-        CURSOR,
-        config.cursor,
-        hovered(Control::Cursor),
-    );
-
-    card(&mut surface, Area(24, 372, 804, 188), "Windows");
-    surface.line(&[(429., 425.), (429., 539.)], RULE, 1.);
-    row(&mut surface, 48, 245, AUTORUN, "Запускать при входе");
-    toggle(
-        &mut surface,
-        AUTORUN,
-        config.autorun,
-        hovered(Control::Autorun),
-    );
-    surface.text(
-        Area(48, 478, 350, 24),
-        "Win + Shift + S",
-        14.,
-        Weight::Demi,
-        INK,
-        Align::Left,
-    );
-    let route = if config.take_snipping_shortcut && view.hook_ok {
-        "Срез · вернуть Windows"
-    } else if config.take_snipping_shortcut {
-        "Ошибка хоткея · вернуть Windows"
-    } else {
-        "Windows · назначить Срезу"
-    };
-    pill(
-        &mut surface,
-        SHORTCUT,
-        route,
-        false,
-        hovered(Control::SnippingShortcut),
-    );
-
-    surface.text(
-        Area(458, 432, 340, 25),
-        "Штатные «Ножницы»",
-        14.,
-        Weight::Demi,
-        INK,
-        Align::Left,
-    );
-    surface.text(
-        Area(458, 460, 340, 23),
-        view.snipping_label,
-        13.,
-        Weight::Regular,
-        MUTED,
-        Align::Left,
-    );
-    let action = if view.snipping_blocked {
-        "Разрешить запуск"
-    } else {
-        "Отключить запуск"
-    };
-    pill(
-        &mut surface,
-        SNIPPING,
-        action,
-        false,
-        hovered(Control::Snipping),
-    );
-
-    surface.text(
-        Area(32, 585, 526, 36),
-        &format!("Срез {} · native.", view.version),
-        13.,
-        Weight::Demi,
-        MUTED,
-        Align::Left,
-    );
-    pill(
-        &mut surface,
-        UPDATE,
-        view.update,
-        false,
-        hovered(Control::Update),
-    );
-    if !view.status.is_empty() {
-        surface.paragraph(Area(32, 623, 782, 36), view.status, 12., MUTED);
-    }
-
-    Some(surface.finish())
 }
 
 fn binding(key: Option<Hotkey>, listen: bool) -> String {
@@ -319,98 +200,203 @@ fn binding(key: Option<Hotkey>, listen: bool) -> String {
     }
 }
 
-fn card(surface: &mut Canvas, area: Area, title: &str) {
-    surface.rounded(area, 20., FIELD, Some(RULE));
-    surface.text(
-        Area(area.0 + 24, area.1 + 11, area.2 - 48, 34),
-        title,
-        18.,
+pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
+    let mut surface = Canvas::new(w, h, WIDTH, HEIGHT)?;
+    let hovered = |control| view.hover == Some(control);
+    static ART: OnceLock<Pixmap> = OnceLock::new();
+    let art = ART.get_or_init(|| {
+        Pixmap::decode_png(include_bytes!("../assets/settings-cover.png")).expect("settings mark")
+    });
+    surface.picture(Area(24, 7, 48, 48), art);
+    text(
+        &mut surface,
+        Area(75, 0, 495, 63),
+        "Настройки Среза",
+        23.,
         Weight::Demi,
         INK,
-        Align::Left,
     );
-}
+    if hovered(Control::Close) {
+        surface.rounded(CLOSE, 7., WASH, None);
+    }
+    surface.line(&[(625., 24.), (636., 35.)], MUTED, 1.4);
+    surface.line(&[(636., 24.), (625., 35.)], MUTED, 1.4);
 
-fn row(surface: &mut Canvas, x: i32, w: i32, area: Area, title: &str) {
-    surface.text(
-        Area(x, area.1, w, area.3),
-        title,
-        13.5,
+    surface.line(&[(28., 106.), (644., 106.)], RULE, 1.);
+    for &(section, title, area) in SECTIONS {
+        let active = section == view.section;
+        if active || hovered(Control::Tab(section)) {
+            surface.rounded(
+                Area(area.0, area.1, area.2, 33),
+                7.,
+                if active { TINT } else { WASH },
+                None,
+            );
+        }
+        surface.text(
+            Area(area.0, area.1, area.2, 33),
+            title,
+            13.,
+            Weight::Demi,
+            if active { ACCENT } else { MUTED },
+            Align::Center,
+        );
+        if active {
+            surface.rounded(Area(area.0, 104, area.2, 3), 1.5, ACCENT, None);
+        }
+    }
+
+    text(
+        &mut surface,
+        Area(28, 117, 616, 33),
+        view.section.caption(),
+        14.,
+        Weight::Demi,
+        MUTED,
+    );
+    for (index, &control) in view.section.controls().iter().enumerate() {
+        let area = row(index);
+        let Area(x, y, w, h) = area;
+        let (heading, detail, value) = control.content(view);
+        let over = hovered(control);
+        if over {
+            surface.rounded(area, 7., FIELD, None);
+        }
+        surface.line(
+            &[(x as f32, (y + h) as f32), ((x + w) as f32, (y + h) as f32)],
+            RULE,
+            1.,
+        );
+        if let Some(detail) = detail {
+            text(
+                &mut surface,
+                Area(x + 2, y + 3, 428, 24),
+                heading,
+                14.,
+                Weight::Medium,
+                INK,
+            );
+            let detail = surface.shorten_path(detail, 423., 12.);
+            text(
+                &mut surface,
+                Area(x + 2, y + 25, 428, 20),
+                &detail,
+                12.,
+                Weight::Regular,
+                MUTED,
+            );
+        } else {
+            text(
+                &mut surface,
+                Area(x + 2, y, 428, h),
+                heading,
+                14.,
+                Weight::Medium,
+                INK,
+            );
+        }
+        match value {
+            Value::Button(label) => {
+                let area = Area(x + w - 178, y + 9, 176, 33);
+                button(
+                    &mut surface,
+                    area,
+                    &label,
+                    over,
+                    control == Control::Capture && view.listen == Some(false)
+                        || control == Control::Pin && view.listen == Some(true),
+                );
+            }
+            Value::Switch(active) => {
+                let left = x + w - 48;
+                surface.rounded(
+                    Area(left, y + 14, 44, 22),
+                    11.,
+                    if active { ACCENT } else { WASH },
+                    (!active).then_some(RULE),
+                );
+                surface.rounded(
+                    Area(left + if active { 25 } else { 3 }, y + 17, 16, 16),
+                    8.,
+                    WHITE,
+                    (!active).then_some(RULE),
+                );
+            }
+        }
+    }
+
+    surface.rounded(Area(0, 421, WIDTH, 85), 0., FIELD, None);
+    surface.line(&[(0., 421.), (672., 421.)], RULE, 1.);
+    text(
+        &mut surface,
+        Area(28, 431, 388, 34),
+        &format!("Срез {} · native.", view.version),
+        12.,
         Weight::Medium,
-        INK,
-        Align::Left,
+        MUTED,
     );
+    button(
+        &mut surface,
+        UPDATE,
+        view.update,
+        hovered(Control::Update),
+        false,
+    );
+    if !view.status.is_empty() {
+        surface.paragraph(Area(28, 468, 615, 36), view.status, 12., MUTED);
+    }
+    Some(surface.finish())
 }
 
-fn pill(surface: &mut Canvas, area: Area, text: &str, selected: bool, hover: bool) {
+fn text(
+    surface: &mut Canvas,
+    area: Area,
+    label: &str,
+    size: f32,
+    weight: Weight,
+    color: srez_ui::Rgb,
+) {
+    surface.text(area, label, size, weight, color, Align::Left);
+}
+
+fn button(surface: &mut Canvas, area: Area, label: &str, over: bool, active: bool) {
     surface.rounded(
         area,
-        10.,
-        if selected {
+        7.,
+        if active {
             TINT
-        } else if hover {
+        } else if over {
             WASH
         } else {
             PAPER
         },
-        Some(if hover || selected { ACCENT } else { RULE }),
-    );
-    let inner = Area(area.0 + 7, area.1, area.2 - 14, area.3);
-    surface.text(
-        inner,
-        text,
-        12.5,
-        Weight::Medium,
-        if selected { ACCENT } else { INK },
-        Align::Center,
-    );
-}
-
-fn toggle(surface: &mut Canvas, area: Area, active: bool, hover: bool) {
-    let x = area.0 + area.2 - 42;
-    let y = area.1 + (area.3 - 22) / 2;
-    surface.rounded(
-        Area(x, y, 42, 22),
-        11.,
-        if active {
-            if hover { ACCENT_HOVER } else { ACCENT }
-        } else if hover {
-            RULE
-        } else {
-            WASH
-        },
-        Some(if active { ACCENT } else { RULE }),
-    );
-    surface.rounded(
-        Area(x + if active { 23 } else { 4 }, y + 3, 16, 16),
-        8.,
-        WHITE,
-        None,
+        Some(if active || over { ACCENT } else { RULE }),
     );
     surface.text(
-        Area(area.0, area.1, area.2 - 52, area.3),
-        if active { "Вкл." } else { "Выкл." },
-        12.,
+        area,
+        label,
+        13.,
         Weight::Medium,
-        MUTED,
+        if active || over { ACCENT } else { INK },
         Align::Center,
     );
 }
 
 #[cfg(not(windows))]
-pub fn preview(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+pub fn preview(path: &std::path::Path, section: Section) -> Result<(), Box<dyn std::error::Error>> {
     let config = Config {
         folder: r"C:\Users\User\Videos\Срез".into(),
         autorun: true,
         ..Config::default()
     };
     let view = View {
+        section,
         config: &config,
         capture: Some(config.capture),
         pin: config.pin,
         listen: None,
         hook_ok: true,
-        snipping_label: "Запрет запуска не задан",
+        snipping_label: "Запуск разрешён",
         snipping_blocked: false,
         hover: None,
         status: "",

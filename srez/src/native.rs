@@ -15,10 +15,7 @@ use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-pub use srez_ui::{
-    FLOAT as PANEL, FOG as MUTED, GRAPHITE as BACK, INK, SIGNAL as ACCENT, STROKE as LINE,
-    WHITE as TEXT,
-};
+pub use srez_ui::{ACCENT, GRAPHITE as BACK, INK as TEXT, MUTED, PAPER as PANEL, RULE as LINE};
 
 pub fn wide(s: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain([0]).collect()
@@ -337,13 +334,27 @@ pub fn label(dc: HDC, r: Rect, s: &str, size: i32, bold: bool, c: Color, center:
     }
 }
 pub fn make_font(size: i32, bold: bool) -> HFONT {
+    static FONT_LOADED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let loaded = *FONT_LOADED.get_or_init(|| {
+        [srez_ui::REGULAR_FONT, srez_ui::BOLD_FONT]
+            .into_iter()
+            .map(|font| {
+                let mut count = 0;
+                let data = font.as_ptr().cast::<c_void>();
+                unsafe {
+                    !AddFontMemResourceEx(data, font.len() as u32, null(), &mut count).is_null()
+                }
+            })
+            .fold(false, |available, loaded| available | loaded)
+    });
+    let family = wide(if loaded { "Inter" } else { "Segoe UI" });
     unsafe {
         CreateFontW(
             -size,
             0,
             0,
             0,
-            if bold { 600 } else { 400 },
+            if bold { 700 } else { 400 },
             0,
             0,
             0,
@@ -352,7 +363,7 @@ pub fn make_font(size: i32, bold: bool) -> HFONT {
             CLIP_DEFAULT_PRECIS as u32,
             ANTIALIASED_QUALITY as u32,
             DEFAULT_PITCH as u32,
-            wide("Segoe UI").as_ptr(),
+            family.as_ptr(),
         )
     }
 }

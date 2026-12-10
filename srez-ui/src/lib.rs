@@ -1,31 +1,22 @@
-use ab_glyph::{Font, FontRef, PxScale, ScaleFont, VariableFont, point};
+use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
 use std::sync::OnceLock;
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
 
 pub type Rgb = (u8, u8, u8);
-pub const PAPER: Rgb = (248, 247, 243);
-pub const INK: Rgb = (30, 34, 33);
-pub const MUTED: Rgb = (93, 98, 94);
-pub const RULE: Rgb = (222, 224, 218);
-pub const FIELD: Rgb = (255, 254, 250);
-pub const WASH: Rgb = (237, 238, 232);
-pub const ACCENT: Rgb = (163, 63, 34);
-pub const ACCENT_HOVER: Rgb = (132, 45, 22);
-pub const WHITE: Rgb = (255, 252, 247);
-
-// Capture chrome stays legible against a light or dark desktop.
-pub const GRAPHITE: Rgb = (21, 26, 26);
-pub const FLOAT: Rgb = (33, 40, 40);
-pub const CHANNEL: Rgb = (26, 32, 32);
-pub const STROKE: Rgb = (63, 74, 73);
-pub const GHOST: Rgb = (46, 55, 55);
-pub const FOG: Rgb = (173, 186, 183);
-pub const SIGNAL: Rgb = (255, 160, 115);
-pub const SIGNAL_HOVER: Rgb = (255, 189, 151);
-pub const SIGNAL_WASH: Rgb = (71, 48, 36);
-pub const DANGER: Rgb = (255, 164, 157);
-pub const DANGER_WASH: Rgb = (76, 43, 42);
-pub const TINT: Rgb = (247, 232, 224);
+pub const PAPER: Rgb = (255, 255, 255);
+pub const INK: Rgb = (22, 29, 49);
+pub const MUTED: Rgb = (86, 97, 122);
+pub const RULE: Rgb = (221, 227, 239);
+pub const FIELD: Rgb = (248, 250, 254);
+pub const WASH: Rgb = (239, 243, 251);
+pub const ACCENT: Rgb = (49, 66, 180);
+pub const ACCENT_HOVER: Rgb = (35, 49, 151);
+pub const WHITE: Rgb = (255, 255, 255);
+pub const TINT: Rgb = (233, 239, 255);
+pub const DANGER: Rgb = (190, 33, 75);
+pub const DANGER_WASH: Rgb = (255, 237, 244);
+pub const GRAPHITE: Rgb = (28, 35, 56);
+pub const CHANNEL: Rgb = (245, 248, 254);
 
 #[derive(Clone, Copy)]
 pub struct Area(pub i32, pub i32, pub i32, pub i32);
@@ -41,22 +32,17 @@ pub enum Weight {
     Demi,
 }
 
+pub const REGULAR_FONT: &[u8] = include_bytes!("../assets/fonts/Inter-400Regular.ttf");
+pub const BOLD_FONT: &[u8] = include_bytes!("../assets/fonts/Inter-700Bold.ttf");
+
 fn font(weight: Weight) -> &'static FontRef<'static> {
     static REGULAR: OnceLock<FontRef<'static>> = OnceLock::new();
-    static MEDIUM: OnceLock<FontRef<'static>> = OnceLock::new();
-    static DEMI: OnceLock<FontRef<'static>> = OnceLock::new();
-    let (slot, weight) = match weight {
-        Weight::Regular => (&REGULAR, 400.0),
-        Weight::Medium => (&MEDIUM, 500.0),
-        Weight::Demi => (&DEMI, 600.0),
+    static BOLD: OnceLock<FontRef<'static>> = OnceLock::new();
+    let (slot, bytes) = match weight {
+        Weight::Regular | Weight::Medium => (&REGULAR, REGULAR_FONT),
+        Weight::Demi => (&BOLD, BOLD_FONT),
     };
-    slot.get_or_init(|| {
-        let mut face =
-            FontRef::try_from_slice(include_bytes!("../assets/fonts/GolosText-Variable.ttf"))
-                .expect("bundled Golos Text is a valid font");
-        face.set_variation(b"wght", weight);
-        face
-    })
+    slot.get_or_init(|| FontRef::try_from_slice(bytes).expect("bundled Inter font"))
 }
 pub struct Canvas {
     image: Pixmap,
@@ -273,7 +259,7 @@ impl Canvas {
                     let px = clip.min.x as i32 + gx as i32;
                     if px >= 0 && py >= 0 && px < stride as i32 && py < height {
                         let offset = (py as usize * stride + px as usize) * 4;
-                        let alpha = (coverage * 255.).round() as u16;
+                        let alpha = (coverage.clamp(0., 1.) * 255.).round() as u16;
                         for (i, c) in [color.0, color.1, color.2].iter().enumerate() {
                             data[offset + i] = ((u16::from(data[offset + i]) * (255 - alpha)
                                 + u16::from(*c) * alpha

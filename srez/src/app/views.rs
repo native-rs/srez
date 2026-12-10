@@ -4,17 +4,17 @@ use crate::ui::{Button, Icon, Style, ToolGroup};
 use srez_ui::{CHANNEL, DANGER, RULE, WASH};
 use windows_sys::Win32::Graphics::Gdi::HDC;
 
-const CAPTURE_WIDTH: i32 = 620;
-const CAPTURE_HEIGHT: i32 = 94;
-const EDIT_WIDTH: i32 = 628;
-const EDIT_HEIGHT: i32 = 62;
-const VIDEO_HEIGHT: i32 = 188;
-const SCROLL_HEIGHT: i32 = 143;
+const CAPTURE_WIDTH: i32 = 544;
+const CAPTURE_HEIGHT: i32 = 52;
+const EDIT_WIDTH: i32 = 614;
+const EDIT_HEIGHT: i32 = 52;
+const VIDEO_HEIGHT: i32 = 148;
+const SCROLL_HEIGHT: i32 = 103;
 
-pub(super) const PREVIEW_WIDTH: i32 = 878;
-pub(super) const PREVIEW_HEIGHT: i32 = 563;
-pub(super) const RECORDER_WIDTH: i32 = 280;
-pub(super) const RECORDER_HEIGHT: i32 = 56;
+pub(super) const PREVIEW_WIDTH: i32 = 718;
+pub(super) const PREVIEW_HEIGHT: i32 = 598;
+pub(super) const RECORDER_WIDTH: i32 = 246;
+pub(super) const RECORDER_HEIGHT: i32 = 50;
 
 impl App {
     fn show_repeat_control(&self, sel: &Selection) -> bool {
@@ -77,81 +77,73 @@ impl App {
         let s = |x| ui::scale(sf, x);
         let item = |x, y, w, h| Rect::new(panel.x + s(x), panel.y + s(y), s(w), s(h));
         let mut buttons = Vec::new();
+        let mut add = |rect, action, title, icon, style| {
+            buttons.push(Button::new(rect, action, title, icon, style));
+        };
+        let active = |selected| {
+            if selected {
+                Style::Active
+            } else {
+                Style::Segment
+            }
+        };
+        add(
+            item(6, 8, 24, 36),
+            Action::MovePanel,
+            "",
+            Some(Icon::Grip),
+            Style::Plain,
+        );
         if sel.editing() {
-            buttons.push(Button::new(
-                item(9, 10, 25, 42),
-                Action::MovePanel,
-                "",
-                Some(Icon::Grip),
-                Style::Plain,
-            ));
             if sel.pin_target.is_none() {
-                buttons.push(Button::new(
-                    item(38, 10, 34, 42),
+                add(
+                    item(37, 8, 33, 36),
                     Action::MoveRegion,
                     "",
                     Some(Icon::MoveRegion),
-                    if sel.move_region {
-                        Style::Active
-                    } else {
-                        Style::Quiet
-                    },
-                ));
+                    active(sel.move_region),
+                );
             }
             for (x, group) in [
-                (82, ToolGroup::Brushes),
+                (81, ToolGroup::Brushes),
                 (130, ToolGroup::Shapes),
-                (178, ToolGroup::Redaction),
+                (179, ToolGroup::Redaction),
             ] {
                 let menu = EditorMenu::Tools(group);
                 let current = group.tools().contains(&sel.tool);
                 let icon = if current { sel.tool } else { group.tools()[0] };
-                let active = sel.editor_menu == Some(menu) || (!sel.move_region && current);
-                buttons.push(Button::new(
-                    item(x, 10, 44, 42),
+                let selected = sel.editor_menu == Some(menu) || (!sel.move_region && current);
+                add(
+                    item(x, 8, 44, 36),
                     Action::EditorMenu(menu),
                     "",
                     Some(icon.into()),
-                    if active {
-                        Style::Active
-                    } else {
-                        Style::Segment
-                    },
-                ));
+                    active(selected),
+                );
             }
-            for (x, tool) in [(229, Tool::Text), (266, Tool::Badge)] {
-                let active = !sel.move_region && sel.tool == tool;
-                buttons.push(Button::new(
-                    item(x, 10, 34, 42),
+            for (x, tool) in [(227, Tool::Text), (263, Tool::Badge)] {
+                add(
+                    item(x, 8, 34, 36),
                     Action::Tool(tool),
                     "",
                     Some(tool.into()),
-                    if active {
-                        Style::Active
-                    } else {
-                        Style::Segment
-                    },
-                ));
+                    active(!sel.move_region && sel.tool == tool),
+                );
             }
             let appearance = EditorMenu::Appearance;
-            buttons.push(Button::new(
-                item(308, 10, 39, 42),
+            add(
+                item(307, 8, 38, 36),
                 Action::EditorMenu(appearance),
                 "",
                 Some(Icon::Palette),
-                if sel.editor_menu == Some(appearance) {
-                    Style::Active
-                } else {
-                    Style::Quiet
-                },
-            ));
-
+                active(sel.editor_menu == Some(appearance)),
+            );
             let pinned = sel.pin_target.is_some();
             for (x, action, icon) in [
-                (362, Action::Undo, Icon::Undo),
-                (399, Action::SaveShot, Icon::Save),
+                (360, Action::Undo, Icon::Undo),
+                (397, Action::SaveShot, Icon::Save),
                 (
-                    436,
+                    434,
                     if pinned {
                         Action::CopyShot
                     } else {
@@ -160,16 +152,10 @@ impl App {
                     if pinned { Icon::Copy } else { Icon::Pin },
                 ),
             ] {
-                buttons.push(Button::new(
-                    item(x, 10, 34, 42),
-                    action,
-                    "",
-                    Some(icon),
-                    Style::Plain,
-                ));
+                add(item(x, 8, 33, 36), action, "", Some(icon), Style::Plain);
             }
-            buttons.push(Button::new(
-                item(477, 10, 102, 42),
+            add(
+                item(474, 8, 100, 36),
                 if pinned {
                     Action::Pin
                 } else {
@@ -182,123 +168,105 @@ impl App {
                 },
                 Some(if pinned { Icon::Confirm } else { Icon::Copy }),
                 Style::Primary,
-            ));
-            buttons.push(Button::new(
-                item(585, 10, 34, 42),
+            );
+            add(
+                item(579, 8, 29, 36),
                 Action::Close,
                 "",
                 Some(Icon::Close),
                 Style::Plain,
-            ));
-
+            );
             if let Some((popover, menu)) = Self::editor_popover(sel, panel, bounds, sf) {
                 Self::editor_menu_buttons(&mut buttons, sel, popover, menu, sf);
             }
         } else {
-            buttons.push(Button::new(
-                item(10, 7, 28, 29),
-                Action::MovePanel,
-                "",
-                Some(Icon::Grip),
-                Style::Plain,
-            ));
-            buttons.push(Button::new(
-                item(574, 7, 34, 29),
+            for (x, w, mode, action, title, icon) in [
+                (39, 93, Mode::Shot, Action::Shot, "Снимок", Icon::Shot),
+                (136, 108, Mode::Edit, Action::Edit, "Разметка", Icon::Pen),
+                (248, 83, Mode::Video, Action::Video, "Видео", Icon::Video),
+                (
+                    335,
+                    130,
+                    Mode::Scroll,
+                    Action::Scroll,
+                    "Прокрутка",
+                    Icon::Scroll,
+                ),
+            ] {
+                add(
+                    item(x, 8, w, 36),
+                    action,
+                    title,
+                    Some(icon),
+                    active(sel.mode == mode),
+                );
+            }
+            if self.show_repeat_control(sel) {
+                add(
+                    item(467, 8, 33, 36),
+                    Action::RepeatShot,
+                    "",
+                    Some(Icon::Repeat),
+                    Style::Plain,
+                );
+            }
+            add(
+                item(507, 8, 30, 36),
                 Action::Close,
                 "",
                 Some(Icon::Close),
                 Style::Plain,
-            ));
-            for (x, width, mode, action, title, icon) in [
-                (18, 131, Mode::Shot, Action::Shot, "Снимок", Icon::Shot),
-                (154, 131, Mode::Edit, Action::Edit, "Разметка", Icon::Pen),
-                (290, 121, Mode::Video, Action::Video, "Видео", Icon::Video),
-                (
-                    416,
-                    186,
-                    Mode::Scroll,
-                    Action::Scroll,
-                    "С прокруткой",
-                    Icon::Scroll,
-                ),
-            ] {
-                buttons.push(Button::new(
-                    item(x, 43, width, 39),
-                    action,
-                    title,
-                    Some(icon),
-                    if sel.mode == mode {
-                        Style::Active
-                    } else {
-                        Style::Segment
-                    },
-                ));
-            }
-            if self.show_repeat_control(sel) {
-                buttons.push(Button::new(
-                    item(399, 7, 161, 29),
-                    Action::RepeatShot,
-                    "Повторить область",
-                    Some(Icon::Repeat),
-                    Style::Quiet,
-                ));
-            }
+            );
             if sel.mode == Mode::Video {
-                for (x, w, action, title, icon, active) in [
-                    (18, 119, Action::Mic, "Микрофон", Some(Icon::Mic), sel.mic),
+                for (x, w, action, title, icon, selected) in [
+                    (12, 108, Action::Mic, "Микрофон", Some(Icon::Mic), sel.mic),
                     (
-                        143,
-                        143,
+                        124,
+                        132,
                         Action::Sound,
                         "Звук системы",
                         Some(Icon::Sound),
                         sel.sound,
                     ),
-                    (292, 108, Action::Cursor, "Курсор", None, self.config.cursor),
-                    (423, 83, Action::VideoFps(30), "30 FPS", None, sel.fps == 30),
-                    (512, 90, Action::VideoFps(60), "60 FPS", None, sel.fps == 60),
+                    (261, 80, Action::Cursor, "Курсор", None, self.config.cursor),
+                    (369, 79, Action::VideoFps(30), "30 FPS", None, sel.fps == 30),
+                    (453, 79, Action::VideoFps(60), "60 FPS", None, sel.fps == 60),
                 ] {
-                    buttons.push(Button::new(
-                        item(x, 97, w, 34),
-                        action,
-                        title,
-                        icon,
-                        if active { Style::Active } else { Style::Quiet },
-                    ));
+                    add(item(x, 57, w, 34), action, title, icon, active(selected));
                 }
-                buttons.push(Button::new(
-                    item(18, 141, 156, 35),
+                add(
+                    item(12, 101, 135, 35),
                     Action::FullMonitor,
                     "Весь монитор",
                     Some(Icon::Fit),
                     Style::Quiet,
-                ));
+                );
                 if sel.target.w > 0 && sel.target.h > 0 {
-                    buttons.push(Button::new(
-                        item(181, 141, 100, 35),
+                    add(
+                        item(151, 101, 95, 35),
                         Action::ResetRegion,
                         "Сбросить",
                         None,
                         Style::Plain,
-                    ));
+                    );
                 }
                 if sel.area_ready() {
-                    buttons.push(Button::new(
-                        item(454, 141, 148, 35),
+                    add(
+                        item(393, 101, 139, 35),
                         Action::Start,
                         "Записать",
                         Some(Icon::Video),
                         Style::Primary,
-                    ));
+                    );
                 }
             } else if sel.mode == Mode::Scroll && sel.area_ready() {
-                buttons.push(Button::new(
-                    item(444, 99, 158, 33),
+                add(
+                    item(382, 58, 150, 33),
                     Action::BeginScroll,
                     "Снять страницу",
                     Some(Icon::Scroll),
                     Style::Primary,
-                ));
+                );
             }
         }
         (panel, buttons)
@@ -413,6 +381,7 @@ impl App {
 
     pub(super) fn settings_action(&self, p: Point, area: Rect) -> Option<crate::settings::Control> {
         crate::settings::hit(
+            self.settings_section,
             p.x * crate::settings::WIDTH / area.w.max(1),
             p.y * crate::settings::HEIGHT / area.h.max(1),
         )
@@ -452,7 +421,7 @@ impl App {
             "Остановить"
         };
         let stop = Button::new(
-            Rect::new(s(141), s(9), s(128), s(38)),
+            Rect::new(s(111), s(7), s(127), s(36)),
             Action::Stop,
             text,
             Some(Icon::Stop),
@@ -466,59 +435,58 @@ impl App {
         let Some(view) = self.preview.as_ref() else {
             return (Vec::new(), Rect::default());
         };
+        let active = |selected| {
+            if selected {
+                Style::Active
+            } else {
+                Style::Plain
+            }
+        };
         let mut buttons = vec![
             Button::new(
-                item(815, 19, 38, 38),
+                item(663, 13, 35, 33),
                 Action::Close,
                 "",
                 Some(Icon::Close),
-                Style::Quiet,
+                Style::Plain,
             ),
             Button::new(
-                item(604, 137, 108, 38),
+                item(112, 451, 61, 31),
                 Action::Mp4,
                 "MP4",
                 None,
-                if view.format == Format::Mp4 {
-                    Style::Active
-                } else {
-                    Style::Quiet
-                },
+                active(view.format == Format::Mp4),
             ),
             Button::new(
-                item(722, 137, 108, 38),
+                item(176, 451, 58, 31),
                 Action::Gif,
                 "GIF",
                 None,
-                if view.format == Format::Gif {
-                    Style::Active
-                } else {
-                    Style::Quiet
-                },
+                active(view.format == Format::Gif),
             ),
             Button::new(
-                item(24, 450, 176, 38),
+                item(21, 390, 157, 30),
                 Action::Play,
-                "Смотреть исходник",
+                "Смотреть запись",
                 None,
                 Style::Quiet,
             ),
             Button::new(
-                item(211, 450, 163, 38),
+                item(185, 390, 137, 30),
                 Action::Reveal,
                 "Показать в папке",
                 None,
-                Style::Quiet,
+                Style::Plain,
             ),
             Button::new(
-                item(604, 362, 226, 42),
+                item(555, 536, 142, 41),
                 Action::CopyExport,
                 "Копировать",
                 Some(Icon::Copy),
                 Style::Primary,
             ),
             Button::new(
-                item(604, 415, 226, 42),
+                item(405, 536, 140, 41),
                 Action::SaveExport,
                 "Сохранить…",
                 Some(Icon::Save),
@@ -527,21 +495,14 @@ impl App {
         ];
         for (i, quality) in Quality::ALL.into_iter().enumerate() {
             buttons.push(Button::new(
-                item(604, 222 + i as i32 * 39, 226, 34),
+                item(362 + i as i32 * 105, 451, 101, 31),
                 Action::Quality(i),
                 quality.label(),
                 None,
-                if view.quality == quality {
-                    Style::Active
-                } else {
-                    Style::Quiet
-                },
+                active(view.quality == quality),
             ));
         }
-        for button in &mut buttons {
-            button.light = true;
-        }
-        (buttons, item(38, 388, 522, 24))
+        (buttons, item(32, 340, 654, 29))
     }
     pub(super) fn input_layout(&self) -> Vec<Button> {
         let Some(input) = self.input.as_ref() else {
@@ -550,11 +511,11 @@ impl App {
         let s = |x| ui::scale(input.scale, x);
         let is_palette = input.palette.is_some();
         let (cancel, apply, y) = if is_palette {
-            (187, 299, 331)
+            (121, 233, 322)
         } else {
-            (279, 391, 114)
+            (233, 345, 105)
         };
-        let mut buttons = vec![
+        let buttons = vec![
             Button::new(
                 Rect::new(s(cancel), s(y), s(102), s(34)),
                 Action::InputCancel,
@@ -570,11 +531,6 @@ impl App {
                 Style::Primary,
             ),
         ];
-        if is_palette {
-            for button in &mut buttons {
-                button.light = true;
-            }
-        }
         buttons
     }
 
@@ -606,7 +562,7 @@ impl App {
                     self.paint_palette(dc, input, palette);
                     return;
                 }
-                fill(dc, client(hwnd), BACK);
+                fill(dc, client(hwnd), PANEL);
                 outline(dc, client(hwnd), LINE, 1);
                 let caption = match input.kind {
                     InputKind::Folder => "Папка экспорта",
@@ -615,13 +571,14 @@ impl App {
                 };
                 label(
                     dc,
-                    Rect::new(s(22), s(13), s(460), s(39)),
+                    Rect::new(s(16), s(7), s(432), s(36)),
                     caption,
                     s(19),
                     true,
                     TEXT,
                     false,
                 );
+                fill(dc, Rect::new(0, s(96), s(464), 1), RULE);
                 for button in self.input_layout() {
                     button.paint(dc, self.hover, input.scale);
                 }
@@ -637,17 +594,27 @@ impl App {
         let r = |x, y, w, h| Rect::new(s(x), s(y), s(w), s(h));
         fill(dc, client(input.hwnd), PAPER);
         outline(dc, client(input.hwnd), RULE, 1);
-        fill(dc, r(22, 56, 376, 1), RULE);
+        fill(dc, r(0, 47, palette::WIDTH, 1), RULE);
         label(
             dc,
-            r(22, 16, 286, 35),
+            r(18, 5, 284, 40),
             "Цвет разметки",
             s(21),
             true,
             INK,
             false,
         );
-        round(dc, r(346, 21, 52, 25), s(9), palette.picker.color(), RULE);
+        round(dc, r(18, 279, 38, 32), s(6), palette.picker.color(), RULE);
+        label(
+            dc,
+            r(66, 279, 122, 32),
+            "Выбранный цвет",
+            s(12),
+            false,
+            MUTED,
+            false,
+        );
+        fill(dc, r(0, 317, palette::WIDTH, 1), RULE);
         for (surface, frame) in [
             (Surface::Plane, &palette.plane),
             (Surface::Hue, &palette.hues),
@@ -664,12 +631,12 @@ impl App {
             round(dc, cursor, s(3), (255, 255, 255), INK);
             fill(dc, cursor.inset(s(3)), palette.picker.color());
         }
-        label(dc, r(22, 331, 32, 34), "HEX", s(12), true, MUTED, false);
+        label(dc, r(187, 279, 33, 32), "HEX", s(12), true, MUTED, false);
         if palette.invalid_hex {
             label(
                 dc,
-                r(22, 365, 170, 17),
-                "Формат #RRGGBB",
+                r(18, 322, 106, 34),
+                "Нужен #RRGGBB",
                 s(11),
                 false,
                 ACCENT,
@@ -788,7 +755,7 @@ impl App {
                 };
                 let tag = Rect::new(x, y, w, s(24));
                 if area.intersect(tag) == tag {
-                    round(dc, tag, s(9), BACK, LINE);
+                    round(dc, tag, s(6), PANEL, LINE);
                     label(
                         dc,
                         tag,
@@ -813,46 +780,28 @@ impl App {
         let (_, bounds, sf) = self.overlay_position(sel);
         let s = |x| ui::scale(sf, x);
         let menu = Self::editor_popover(sel, panel, bounds, sf);
-        round(dc, panel, s(16), PANEL, LINE);
-        if sel.editing() {
-            round(
-                dc,
-                Rect::new(panel.x + s(77), panel.y + s(7), s(229), s(48)),
-                s(11),
-                CHANNEL,
-                LINE,
-            );
+        round(dc, panel, s(10), PANEL, LINE);
+        let divider = |x| {
             fill(
                 dc,
-                Rect::new(panel.x + s(354), panel.y + s(17), 1, s(28)),
+                Rect::new(panel.x + s(x), panel.y + s(12), 1, s(28)),
                 LINE,
-            );
-        } else {
-            round(
+            )
+        };
+        divider(33);
+        if sel.editing() {
+            divider(76);
+            divider(301);
+            divider(351);
+        } else if matches!(sel.mode, Mode::Video | Mode::Scroll) {
+            fill(
                 dc,
-                Rect::new(panel.x + s(13), panel.y + s(39), s(594), s(47)),
-                s(12),
-                CHANNEL,
+                Rect::new(panel.x + s(10), panel.y + s(50), panel.w - s(20), 1),
                 LINE,
-            );
-            let heading = match sel.mode {
-                Mode::Video => "Запись экрана",
-                Mode::Scroll => "Длинный снимок",
-                Mode::Shot => "Снимок в буфер",
-                Mode::Edit => "Снимок с разметкой",
-            };
-            label(
-                dc,
-                Rect::new(panel.x + s(44), panel.y + s(6), s(318), s(31)),
-                heading,
-                s(14),
-                true,
-                TEXT,
-                false,
             );
         }
         if let Some((popover, kind)) = menu {
-            round(dc, popover, s(14), PANEL, LINE);
+            round(dc, popover, s(9), PANEL, LINE);
             let name = match kind {
                 EditorMenu::Tools(group) => group.label(),
                 EditorMenu::Appearance => "Цвет и толщина",
@@ -873,13 +822,13 @@ impl App {
         if sel.mode == Mode::Video && !sel.editing() {
             fill(
                 dc,
-                Rect::new(panel.x + s(19), panel.y + s(136), panel.w - s(38), 1),
+                Rect::new(panel.x + s(12), panel.y + s(95), panel.w - s(24), 1),
                 LINE,
             );
             if sel.area_ready() {
                 label(
                     dc,
-                    Rect::new(panel.x + s(292), panel.y + s(141), s(155), s(35)),
+                    Rect::new(panel.x + s(266), panel.y + s(101), s(123), s(35)),
                     &format!("{} × {} px", target.w & !1, target.h & !1),
                     s(12),
                     false,
@@ -887,7 +836,7 @@ impl App {
                     false,
                 );
             } else {
-                let unavailable = Rect::new(panel.x + s(454), panel.y + s(141), s(148), s(35));
+                let unavailable = Rect::new(panel.x + s(393), panel.y + s(101), s(139), s(35));
                 round(dc, unavailable, s(10), CHANNEL, LINE);
                 label(dc, unavailable, "Выдели область", s(12), false, MUTED, true);
             }
@@ -900,7 +849,7 @@ impl App {
             };
             label(
                 dc,
-                Rect::new(panel.x + s(20), panel.y + s(98), s(415), s(34)),
+                Rect::new(panel.x + s(16), panel.y + s(58), s(365), s(34)),
                 help,
                 s(13),
                 false,
@@ -909,7 +858,7 @@ impl App {
             );
         }
         if sel.editing() {
-            let tint = Rect::new(panel.x + s(317), panel.y + s(47), s(20), s(3));
+            let tint = Rect::new(panel.x + s(318), panel.y + s(39), s(17), s(2));
             round(dc, tint, s(1), sel.color, sel.color);
             if let Some((popover, EditorMenu::Appearance)) = menu {
                 Self::paint_appearance(dc, sel, popover, sf);
@@ -945,7 +894,7 @@ impl App {
                 (panel.y - s(35)).max(bounds.y)
             };
             let bubble = Rect::new(panel.x + (panel.w - s(204)) / 2, y, s(204), s(28));
-            round(dc, bubble, s(9), BACK, LINE);
+            round(dc, bubble, s(6), PANEL, LINE);
             label(dc, bubble, caption, s(12), false, TEXT, true);
         }
     }
@@ -996,6 +945,7 @@ impl App {
     fn paint_settings(&self, dc: HDC, area: Rect) {
         use crate::settings::{self, View};
         let view = View {
+            section: self.settings_section,
             config: &self.config,
             capture: self.capture_hotkey,
             pin: self.pin_hotkey,
@@ -1018,7 +968,7 @@ impl App {
         let sf = self.bar_scale;
         let s = |x| ui::scale(sf, x);
         if let Some(scroll) = &self.scroll {
-            round(dc, area.inset(1), s(14), PANEL, LINE);
+            round(dc, area.inset(1), s(10), PANEL, LINE);
             fill(dc, Rect::new(s(15), s(42), area.w - s(30), 1), LINE);
             label(
                 dc,
@@ -1047,15 +997,9 @@ impl App {
         let Some(rec) = self.record.as_ref() else {
             return;
         };
-        round(dc, area.inset(1), s(14), PANEL, LINE);
-        round(
-            dc,
-            Rect::new(s(10), s(9), s(123), s(38)),
-            s(10),
-            CHANNEL,
-            LINE,
-        );
-        let dot = Rect::new(s(20), s(24), s(8), s(8));
+        round(dc, area.inset(1), s(10), PANEL, LINE);
+        fill(dc, Rect::new(s(103), s(12), 1, s(26)), RULE);
+        let dot = Rect::new(s(14), s(21), s(8), s(8));
         let color = if rec.started.is_some() && !rec.stopping {
             DANGER
         } else {
@@ -1072,7 +1016,7 @@ impl App {
         };
         label(
             dc,
-            Rect::new(s(37), s(9), s(89), s(38)),
+            Rect::new(s(29), s(7), s(72), s(36)),
             &token,
             s(13),
             true,
@@ -1091,53 +1035,25 @@ impl App {
         let Some(view) = self.preview.as_ref() else {
             return;
         };
-        use srez_ui::{
-            ACCENT as LIGHT_ACCENT, FIELD, INK as LIGHT_INK, MUTED as LIGHT_MUTED, PAPER,
-        };
-        fill(dc, area, PAPER);
+        use srez_ui::{FIELD, TINT, WHITE};
+        fill(dc, area, PANEL);
         outline(dc, area, RULE, 1);
         label(
             dc,
-            r(24, 14, 735, 42),
+            r(21, 6, 630, 48),
             "Экспорт записи",
-            s(27),
+            s(23),
             true,
-            LIGHT_INK,
+            TEXT,
             false,
         );
-        label(
-            dc,
-            r(25, 55, 735, 21),
-            "Выбери фрагмент на шкале и формат файла",
-            s(13),
-            false,
-            LIGHT_MUTED,
-            false,
-        );
-        round(dc, r(582, 86, 270, 405), s(19), FIELD, RULE);
-        label(
-            dc,
-            r(604, 105, 226, 23),
-            "Формат",
-            s(14),
-            true,
-            LIGHT_INK,
-            false,
-        );
-        label(
-            dc,
-            r(604, 188, 226, 24),
-            "Качество",
-            s(14),
-            true,
-            LIGHT_INK,
-            false,
-        );
-        let picture = r(24, 86, 550, 287);
-        round(dc, picture, s(14), BACK, LINE);
+        fill(dc, r(0, 55, PREVIEW_WIDTH, 1), RULE);
+
+        let picture = r(21, 68, 676, 235);
+        round(dc, picture, s(8), FIELD, RULE);
         if let Some(poster) = view.poster.as_ref() {
-            let factor = (f64::from(picture.w - s(22)) / f64::from(poster.w))
-                .min(f64::from(picture.h - s(22)) / f64::from(poster.h));
+            let factor = (f64::from(picture.w - s(12)) / f64::from(poster.w))
+                .min(f64::from(picture.h - s(12)) / f64::from(poster.h));
             blit(
                 dc,
                 poster,
@@ -1152,9 +1068,9 @@ impl App {
                 dc,
                 picture,
                 if view.poster_pending {
-                    "Готовим кадр записи…"
+                    "Загружаем кадр…"
                 } else {
-                    "Кадр недоступен. Исходник можно открыть в плеере."
+                    "Открой запись в плеере"
                 },
                 s(13),
                 false,
@@ -1162,41 +1078,52 @@ impl App {
                 true,
             );
         }
+
         let (buttons, bar) = self.preview_layout();
         let a = bar.x + (bar.w as f64 * (view.clip.from / view.record.elapsed)) as i32;
         let b = bar.x + (bar.w as f64 * (view.clip.to / view.record.elapsed)) as i32;
         let middle = bar.y + bar.h / 2;
+        label(
+            dc,
+            r(22, 312, 183, 23),
+            "Фрагмент записи",
+            s(13),
+            true,
+            TEXT,
+            false,
+        );
+        let times = format!(
+            "{}  —  {}",
+            stamp(view.clip.from, true),
+            stamp(view.clip.to, true)
+        );
+        label(dc, r(563, 313, 134, 23), &times, s(12), false, MUTED, true);
         round(
             dc,
-            Rect::new(bar.x, middle - s(2), bar.w, s(4)),
-            s(2),
-            RULE,
+            Rect::new(bar.x, middle - s(4), bar.w, s(8)),
+            s(4),
+            WASH,
             RULE,
         );
         if b > a {
             round(
                 dc,
-                Rect::new(a, middle - s(2), b - a, s(4)),
-                s(2),
-                LIGHT_ACCENT,
-                LIGHT_ACCENT,
+                Rect::new(a, middle - s(4), b - a, s(8)),
+                s(4),
+                TINT,
+                ACCENT,
             );
         }
-        ui::thumb(dc, Point::new(a, middle), sf);
-        ui::thumb(dc, Point::new(b, middle), sf);
-        label(
-            dc,
-            r(24, 415, 550, 22),
-            &format!(
-                "{} — {}",
-                stamp(view.clip.from, true),
-                stamp(view.clip.to, true)
-            ),
-            s(12),
-            false,
-            LIGHT_MUTED,
-            false,
-        );
+        for x in [a, b] {
+            round(
+                dc,
+                Rect::new(x - s(5), middle - s(11), s(10), s(22)),
+                s(4),
+                WHITE,
+                ACCENT,
+            );
+            fill(dc, Rect::new(x, middle - s(5), 1, s(10)), ACCENT);
+        }
         let profile = view.profile();
         let meta = format!(
             "{} × {} · {} FPS · {}",
@@ -1205,16 +1132,23 @@ impl App {
             profile.fps,
             stamp(view.clip.duration(), true)
         );
-        round(dc, r(387, 450, 187, 38), s(10), WASH, RULE);
+        label(dc, r(454, 390, 243, 30), &meta, s(12), false, MUTED, true);
+
+        fill(dc, r(21, 435, 676, 1), RULE);
+        label(dc, r(22, 451, 83, 31), "Формат", s(13), true, TEXT, false);
         label(
             dc,
-            r(391, 450, 179, 38),
-            &meta,
-            s(11),
-            false,
-            LIGHT_MUTED,
+            r(268, 451, 88, 31),
+            "Качество",
+            s(13),
             true,
+            TEXT,
+            false,
         );
+        round(dc, r(109, 448, 128, 37), s(7), FIELD, RULE);
+        round(dc, r(359, 448, 318, 37), s(7), FIELD, RULE);
+        fill(dc, r(0, 511, PREVIEW_WIDTH, PREVIEW_HEIGHT - 511), FIELD);
+        fill(dc, r(0, 511, PREVIEW_WIDTH, 1), RULE);
         let status = if !view.status.is_empty() {
             view.status.as_str()
         } else {
@@ -1223,14 +1157,13 @@ impl App {
                 .as_deref()
                 .unwrap_or("Исходный MP4 уже сохранён")
         };
-        fill(dc, r(25, 509, 824, 1), RULE);
         label(
             dc,
-            r(25, 516, 824, 30),
+            r(21, 536, 369, 41),
             status,
             s(12),
             false,
-            if view.busy { LIGHT_ACCENT } else { LIGHT_MUTED },
+            if view.busy { ACCENT } else { MUTED },
             false,
         );
         for button in buttons {

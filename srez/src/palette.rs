@@ -1,18 +1,18 @@
 use crate::capture::{Color, Frame, Point, Rect};
 
-pub const WIDTH: i32 = 420;
-pub const HEIGHT: i32 = 386;
+pub const WIDTH: i32 = 354;
+pub const HEIGHT: i32 = 368;
 pub const PLANE: Rect = Rect {
-    x: 22,
-    y: 62,
-    w: 376,
-    h: 202,
+    x: 18,
+    y: 57,
+    w: 318,
+    h: 181,
 };
 pub const HUE: Rect = Rect {
-    x: 22,
-    y: 282,
-    w: 376,
-    h: 20,
+    x: 18,
+    y: 251,
+    w: 318,
+    h: 14,
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]

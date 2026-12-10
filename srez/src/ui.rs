@@ -185,7 +185,6 @@ pub struct Button {
     pub caption: String,
     pub icon: Option<Icon>,
     pub style: Style,
-    pub light: bool,
 }
 #[derive(Clone, Copy)]
 pub enum Style {
@@ -211,46 +210,23 @@ impl Button {
             caption: caption.into(),
             icon,
             style,
-            light: false,
         }
     }
     pub fn paint(&self, dc: HDC, hover: Point, scale: f32) {
         let s = |x: i32| (x as f32 * scale).round() as i32;
         let over = self.area.contains(hover);
         let style = self.style;
-        let (bg, edge, fg) = if self.light {
-            use srez_ui::{ACCENT, ACCENT_HOVER, FIELD, INK, PAPER, RULE, TINT, WASH, WHITE};
-            match style {
-                Style::Plain | Style::Segment => {
-                    let color = if over { WASH } else { PAPER };
-                    (color, color, INK)
-                }
-                Style::Active => (TINT, ACCENT, ACCENT),
-                Style::Primary => (if over { ACCENT_HOVER } else { ACCENT }, ACCENT, WHITE),
-                Style::Quiet => (if over { WASH } else { FIELD }, RULE, INK),
-                Style::Danger => (TINT, ACCENT, ACCENT),
-                Style::Swatch(c) => (c, if over { INK } else { RULE }, INK),
-            }
-        } else {
-            use srez_ui::{CHANNEL, DANGER, DANGER_WASH, FOG, GHOST, SIGNAL_HOVER, SIGNAL_WASH};
-            match style {
-                Style::Plain | Style::Segment if over => (GHOST, GHOST, TEXT),
-                Style::Plain => (PANEL, PANEL, TEXT),
-                Style::Segment => (CHANNEL, CHANNEL, FOG),
-                Style::Active => (
-                    SIGNAL_WASH,
-                    if over { ACCENT } else { (118, 79, 58) },
-                    ACCENT,
-                ),
-                Style::Primary => (if over { SIGNAL_HOVER } else { ACCENT }, ACCENT, INK),
-                Style::Quiet => (if over { GHOST } else { CHANNEL }, LINE, TEXT),
-                Style::Danger => (
-                    DANGER_WASH,
-                    if over { DANGER } else { (126, 67, 63) },
-                    DANGER,
-                ),
-                Style::Swatch(c) => (c, if over { TEXT } else { LINE }, TEXT),
-            }
+        use srez_ui::{
+            ACCENT, ACCENT_HOVER, DANGER, DANGER_WASH, INK, PAPER, RULE, TINT, WASH, WHITE,
+        };
+        let (bg, edge, fg) = match style {
+            Style::Plain | Style::Segment if over => (WASH, WASH, ACCENT),
+            Style::Plain | Style::Segment => (PAPER, PAPER, INK),
+            Style::Active => (TINT, TINT, ACCENT),
+            Style::Primary => (if over { ACCENT_HOVER } else { ACCENT }, ACCENT, WHITE),
+            Style::Quiet => (if over { WASH } else { PAPER }, RULE, INK),
+            Style::Danger => (DANGER_WASH, if over { DANGER } else { DANGER_WASH }, DANGER),
+            Style::Swatch(c) => (c, if over { INK } else { RULE }, INK),
         };
         let mut r = self.area;
         if matches!(style, Style::Swatch(_)) {
@@ -262,7 +238,7 @@ impl Button {
             s(if matches!(style, Style::Swatch(_)) {
                 8
             } else {
-                10
+                7
             }),
             bg,
             edge,
@@ -332,224 +308,240 @@ pub fn draw_icon(dc: HDC, icon: Icon, r: Rect, ink: Color, background: Color) {
     else {
         return;
     };
-    let stroke = 1.75;
+    let stroke = 1.65;
     let mark = |canvas: &mut Canvas, points: &[(f32, f32)]| canvas.line(points, ink, stroke);
-    let dot = |canvas: &mut Canvas, x: i32, y: i32| {
-        canvas.rounded(Area(x - 1, y - 1, 2, 2), 1., ink, None)
-    };
+    let dot =
+        |canvas: &mut Canvas, x, y, d| canvas.rounded(Area(x, y, d, d), d as f32 / 2., ink, None);
+    let tile = |canvas: &mut Canvas, x, y, w, h| canvas.rounded(Area(x, y, w, h), 2., ink, None);
     match icon {
         Icon::Shot => {
-            mark(&mut canvas, &[(3.5, 9.), (3.5, 4.), (9., 4.)]);
-            mark(&mut canvas, &[(15., 4.), (20.5, 4.), (20.5, 9.)]);
-            mark(&mut canvas, &[(20.5, 15.), (20.5, 20.), (15., 20.)]);
-            mark(&mut canvas, &[(9., 20.), (3.5, 20.), (3.5, 15.)]);
-            mark(&mut canvas, &[(9.5, 12.), (14.5, 12.)]);
-            mark(&mut canvas, &[(12., 9.5), (12., 14.5)]);
-        }
-        Icon::Video => {
-            canvas.rounded(Area(3, 6, 12, 12), 2., background, Some(ink));
             mark(
                 &mut canvas,
-                &[(15., 10.), (21., 7.), (21., 17.), (15., 14.)],
+                &[(12., 19.), (5., 19.), (5., 5.), (19., 5.), (19., 10.)],
             );
+            tile(&mut canvas, 13, 13, 7, 7);
+        }
+        Icon::Video => {
+            mark(
+                &mut canvas,
+                &[
+                    (19., 9.),
+                    (19., 5.),
+                    (5., 5.),
+                    (5., 19.),
+                    (19., 19.),
+                    (19., 15.),
+                ],
+            );
+            dot(&mut canvas, 9, 9, 6);
         }
         Icon::Scroll => {
-            mark(&mut canvas, &[(8., 4.), (5., 4.), (5., 20.), (8., 20.)]);
-            mark(&mut canvas, &[(16., 4.), (19., 4.), (19., 20.), (16., 20.)]);
-            mark(&mut canvas, &[(12., 6.), (12., 18.)]);
-            mark(&mut canvas, &[(9., 9.), (12., 6.), (15., 9.)]);
-            mark(&mut canvas, &[(9., 15.), (12., 18.), (15., 15.)]);
+            mark(&mut canvas, &[(10., 4.), (6., 4.), (6., 20.), (10., 20.)]);
+            mark(&mut canvas, &[(14., 6.), (19., 6.), (19., 20.)]);
+            mark(&mut canvas, &[(16., 17.), (19., 20.), (22., 17.)]);
+            mark(&mut canvas, &[(9., 9.), (13., 9.)]);
+            mark(&mut canvas, &[(9., 14.), (13., 14.)]);
         }
         Icon::Pen => {
             mark(
                 &mut canvas,
                 &[
-                    (4., 20.),
-                    (5., 15.),
+                    (4., 19.),
+                    (7., 13.),
                     (16., 4.),
                     (20., 8.),
-                    (9., 19.),
-                    (4., 20.),
+                    (11., 17.),
+                    (4., 19.),
                 ],
             );
-            mark(&mut canvas, &[(14., 6.), (18., 10.)]);
-        }
-        Icon::Arrow => {
-            mark(&mut canvas, &[(5., 19.), (19., 5.)]);
-            mark(&mut canvas, &[(10., 5.), (19., 5.), (19., 14.)]);
-        }
-        Icon::Line => mark(&mut canvas, &[(5., 19.), (19., 5.)]),
-        Icon::Box => canvas.rounded(Area(4, 5, 16, 14), 2., background, Some(ink)),
-        Icon::Ellipse => canvas.rounded(Area(4, 6, 16, 12), 6., background, Some(ink)),
-        Icon::Badge => {
-            canvas.rounded(Area(4, 4, 16, 16), 8., background, Some(ink));
-            mark(&mut canvas, &[(10., 10.), (12., 8.), (12., 16.)]);
+            dot(&mut canvas, 15, 17, 4);
         }
         Icon::Highlight => {
             mark(
                 &mut canvas,
-                &[(4., 16.), (13., 7.), (17., 11.), (8., 20.), (4., 16.)],
+                &[(4., 15.), (13., 6.), (18., 11.), (9., 20.), (4., 15.)],
             );
-            mark(&mut canvas, &[(12., 8.), (16., 4.), (20., 8.), (16., 12.)]);
-            mark(&mut canvas, &[(4., 20.), (7., 20.)]);
+            mark(&mut canvas, &[(10., 9.), (15., 14.)]);
+            tile(&mut canvas, 14, 18, 7, 2);
+        }
+        Icon::Line => {
+            mark(&mut canvas, &[(5., 18.), (18., 5.)]);
+            dot(&mut canvas, 3, 16, 5);
+            dot(&mut canvas, 16, 3, 5);
+        }
+        Icon::Arrow => mark(
+            &mut canvas,
+            &[(5., 18.), (18., 6.), (10., 6.), (18., 6.), (18., 14.)],
+        ),
+        Icon::Box => {
+            mark(
+                &mut canvas,
+                &[(12., 5.), (5., 5.), (5., 19.), (19., 19.), (19., 12.)],
+            );
+            tile(&mut canvas, 15, 4, 5, 5);
+        }
+        Icon::Ellipse => {
+            canvas.rounded(Area(4, 6, 16, 12), 6., background, Some(ink));
+            dot(&mut canvas, 2, 10, 4);
+            dot(&mut canvas, 18, 10, 4);
+        }
+        Icon::Badge => {
+            canvas.rounded(Area(4, 4, 16, 16), 5., background, Some(ink));
+            mark(&mut canvas, &[(10., 10.), (12., 8.), (12., 16.)]);
         }
         Icon::Text => {
-            mark(&mut canvas, &[(5., 6.), (19., 6.)]);
-            mark(&mut canvas, &[(12., 6.), (12., 18.)]);
-            mark(&mut canvas, &[(9., 18.), (15., 18.)]);
+            mark(&mut canvas, &[(4., 17.), (10., 6.), (16., 17.)]);
+            mark(&mut canvas, &[(6., 13.), (14., 13.)]);
+            tile(&mut canvas, 18, 7, 2, 10);
         }
         Icon::Blur => {
-            for (x, y) in [
-                (7, 7),
-                (12, 7),
-                (17, 7),
-                (7, 12),
-                (12, 12),
-                (17, 12),
-                (7, 17),
-                (12, 17),
-                (17, 17),
+            for (x, y, d) in [
+                (7, 4, 2),
+                (13, 5, 4),
+                (5, 9, 4),
+                (12, 12, 3),
+                (17, 10, 2),
+                (6, 16, 2),
+                (10, 17, 4),
+                (17, 16, 4),
             ] {
-                dot(&mut canvas, x, y);
+                dot(&mut canvas, x, y, d);
             }
         }
         Icon::BlurBrush => {
             mark(
                 &mut canvas,
                 &[
-                    (3., 20.),
-                    (6., 14.),
-                    (15., 5.),
-                    (19., 9.),
-                    (10., 18.),
-                    (3., 20.),
+                    (4., 17.),
+                    (8., 10.),
+                    (16., 3.),
+                    (20., 7.),
+                    (12., 15.),
+                    (4., 17.),
                 ],
             );
-            dot(&mut canvas, 18, 16);
-            dot(&mut canvas, 21, 19);
-            dot(&mut canvas, 15, 20);
-        }
-        Icon::Plus => {
-            mark(&mut canvas, &[(5., 12.), (19., 12.)]);
-            mark(&mut canvas, &[(12., 5.), (12., 19.)]);
-        }
-        Icon::Palette => {
-            canvas.rounded(Area(3, 3, 18, 18), 6., background, Some(ink));
-            for (x, y) in [(8, 8), (15, 8), (8, 15), (15, 15)] {
-                canvas.rounded(Area(x - 1, y - 1, 3, 3), 1.5, ink, None);
+            for (x, y) in [(6, 19), (11, 19), (16, 17), (19, 13)] {
+                dot(&mut canvas, x, y, 2);
             }
         }
-        Icon::Minus => mark(&mut canvas, &[(5., 12.), (19., 12.)]),
-        Icon::Fit => {
-            mark(&mut canvas, &[(4., 9.), (4., 4.), (9., 4.)]);
-            mark(&mut canvas, &[(15., 4.), (20., 4.), (20., 9.)]);
-            mark(&mut canvas, &[(20., 15.), (20., 20.), (15., 20.)]);
-            mark(&mut canvas, &[(9., 20.), (4., 20.), (4., 15.)]);
+        Icon::Mask => {
+            tile(&mut canvas, 5, 7, 15, 10);
+            mark(&mut canvas, &[(3., 12.), (3., 5.), (11., 5.)]);
         }
-        Icon::Confirm => mark(&mut canvas, &[(5., 12.), (10., 17.), (19., 7.)]),
-        Icon::Mask => canvas.rounded(Area(4, 7, 16, 10), 2., ink, None),
         Icon::Pin => {
             mark(
                 &mut canvas,
                 &[
-                    (8., 4.),
-                    (16., 4.),
-                    (15., 10.),
-                    (18., 14.),
-                    (6., 14.),
-                    (9., 10.),
-                    (8., 4.),
+                    (9., 5.),
+                    (18., 5.),
+                    (16., 10.),
+                    (18., 13.),
+                    (8., 13.),
+                    (10., 10.),
+                    (9., 5.),
                 ],
             );
-            mark(&mut canvas, &[(12., 14.), (12., 21.)]);
+            mark(&mut canvas, &[(13., 13.), (9., 21.)]);
         }
         Icon::Copy => {
+            mark(&mut canvas, &[(5., 14.), (5., 5.), (14., 5.)]);
             mark(
                 &mut canvas,
-                &[(5., 15.), (4., 15.), (4., 4.), (15., 4.), (15., 5.)],
+                &[(9., 9.), (19., 9.), (19., 19.), (9., 19.), (9., 9.)],
             );
-            canvas.rounded(Area(8, 8, 12, 12), 2., background, Some(ink));
         }
         Icon::Save => {
-            mark(&mut canvas, &[(12., 3.), (12., 15.)]);
-            mark(&mut canvas, &[(7.5, 10.5), (12., 15.), (16.5, 10.5)]);
-            mark(&mut canvas, &[(4., 16.), (4., 20.), (20., 20.), (20., 16.)]);
+            mark(&mut canvas, &[(4., 12.), (4., 19.), (20., 19.), (20., 12.)]);
+            mark(&mut canvas, &[(8., 10.), (12., 14.), (16., 10.)]);
+            mark(&mut canvas, &[(12., 4.), (12., 14.)]);
         }
         Icon::Undo => {
-            mark(&mut canvas, &[(9., 5.), (4., 10.), (9., 15.)]);
+            mark(&mut canvas, &[(8., 5.), (4., 10.), (8., 15.)]);
             mark(
                 &mut canvas,
-                &[(4., 10.), (14., 10.), (17.5, 11.), (19., 13.5), (19., 18.)],
+                &[(4., 10.), (15., 10.), (19., 13.), (19., 18.), (15., 20.)],
             );
         }
         Icon::Repeat => {
-            canvas.rounded(Area(5, 6, 14, 12), 2., background, Some(ink));
-            mark(&mut canvas, &[(10., 4.), (13., 6.), (10., 8.)]);
-            mark(&mut canvas, &[(14., 16.), (11., 18.), (14., 20.)]);
+            mark(&mut canvas, &[(16., 4.), (19., 8.), (16., 11.)]);
+            mark(&mut canvas, &[(19., 8.), (8., 8.), (5., 11.), (5., 14.)]);
+            mark(&mut canvas, &[(8., 13.), (5., 17.), (8., 20.)]);
+            mark(&mut canvas, &[(5., 17.), (16., 17.), (19., 14.)]);
         }
         Icon::Close => {
-            mark(&mut canvas, &[(6.5, 6.5), (17.5, 17.5)]);
-            mark(&mut canvas, &[(17.5, 6.5), (6.5, 17.5)]);
+            mark(&mut canvas, &[(7.5, 7.5), (16.5, 16.5)]);
+            mark(&mut canvas, &[(16.5, 7.5), (7.5, 16.5)]);
         }
         Icon::Mic => {
-            canvas.rounded(Area(9, 3, 6, 11), 3., background, Some(ink));
+            tile(&mut canvas, 10, 4, 5, 10);
             mark(
                 &mut canvas,
                 &[
-                    (6., 10.),
-                    (6., 13.),
-                    (7., 15.),
-                    (9., 17.),
+                    (7., 10.),
+                    (7., 14.),
+                    (10., 17.),
                     (15., 17.),
-                    (17., 15.),
-                    (18., 13.),
+                    (18., 14.),
                     (18., 10.),
                 ],
             );
-            mark(&mut canvas, &[(12., 17.), (12., 21.)]);
+            mark(&mut canvas, &[(12.5, 17.), (12.5, 20.)]);
+            mark(&mut canvas, &[(9., 20.), (16., 20.)]);
         }
         Icon::Sound => {
             mark(
                 &mut canvas,
                 &[
-                    (4., 9.),
-                    (8., 9.),
-                    (12., 5.),
-                    (12., 19.),
-                    (8., 15.),
-                    (4., 15.),
-                    (4., 9.),
+                    (5., 10.),
+                    (8., 10.),
+                    (12., 6.),
+                    (12., 18.),
+                    (8., 14.),
+                    (5., 14.),
+                    (5., 10.),
                 ],
             );
-            mark(&mut canvas, &[(15.5, 9.), (17., 12.), (15.5, 15.)]);
-            mark(&mut canvas, &[(18.5, 6.5), (21., 12.), (18.5, 17.5)]);
+            mark(
+                &mut canvas,
+                &[(16., 8.), (18., 10.), (18., 14.), (16., 16.)],
+            );
+            dot(&mut canvas, 20, 10, 3);
         }
-        Icon::Stop => canvas.rounded(Area(6, 6, 12, 12), 2., ink, None),
+        Icon::Stop => tile(&mut canvas, 7, 7, 10, 10),
         Icon::Grip => {
-            for (x, y) in [(9, 7), (15, 7), (9, 12), (15, 12), (9, 17), (15, 17)] {
-                dot(&mut canvas, x, y);
-            }
+            mark(&mut canvas, &[(6., 9.), (18., 9.)]);
+            mark(&mut canvas, &[(6., 15.), (18., 15.)]);
         }
         Icon::MoveRegion => {
-            mark(&mut canvas, &[(12., 3.5), (12., 20.5)]);
-            mark(&mut canvas, &[(3.5, 12.), (20.5, 12.)]);
-            mark(&mut canvas, &[(8.5, 7.), (12., 3.5), (15.5, 7.)]);
-            mark(&mut canvas, &[(8.5, 17.), (12., 20.5), (15.5, 17.)]);
-            mark(&mut canvas, &[(7., 8.5), (3.5, 12.), (7., 15.5)]);
-            mark(&mut canvas, &[(17., 8.5), (20.5, 12.), (17., 15.5)]);
+            mark(&mut canvas, &[(9., 4.), (4., 4.), (4., 9.)]);
+            mark(&mut canvas, &[(15., 20.), (20., 20.), (20., 15.)]);
+            mark(&mut canvas, &[(8., 16.), (16., 8.)]);
+            mark(&mut canvas, &[(11., 8.), (16., 8.), (16., 13.)]);
         }
+        Icon::Plus | Icon::Minus => {
+            mark(&mut canvas, &[(6., 12.), (18., 12.)]);
+            if matches!(icon, Icon::Plus) {
+                mark(&mut canvas, &[(12., 6.), (12., 18.)]);
+            }
+        }
+        Icon::Palette => {
+            mark(&mut canvas, &[(5., 7.), (19., 7.)]);
+            mark(&mut canvas, &[(5., 12.), (19., 12.)]);
+            mark(&mut canvas, &[(5., 17.), (19., 17.)]);
+            tile(&mut canvas, 7, 5, 4, 4);
+            tile(&mut canvas, 13, 10, 4, 4);
+            tile(&mut canvas, 9, 15, 4, 4);
+        }
+        Icon::Fit => {
+            mark(&mut canvas, &[(9., 5.), (5., 5.), (5., 9.)]);
+            mark(&mut canvas, &[(15., 5.), (19., 5.), (19., 9.)]);
+            mark(&mut canvas, &[(19., 15.), (19., 19.), (15., 19.)]);
+            mark(&mut canvas, &[(9., 19.), (5., 19.), (5., 15.)]);
+            mark(&mut canvas, &[(9., 12.), (15., 12.)]);
+        }
+        Icon::Confirm => mark(&mut canvas, &[(5.5, 12.), (10., 16.5), (18.5, 7.5)]),
     }
     blit(dc, &frame_from_rgba(canvas.finish()), r);
-}
-pub fn thumb(dc: HDC, p: Point, scale: f32) {
-    let size = (14.0 * scale).round() as i32;
-    round(
-        dc,
-        Rect::new(p.x - size / 2, p.y - size / 2, size, size),
-        size / 2,
-        ACCENT,
-        ACCENT,
-    );
 }
 pub fn scale(sf: f32, value: i32) -> i32 {
     (sf * value as f32).round() as i32
@@ -563,8 +555,8 @@ pub fn slider(dc: HDC, r: Rect, value: f64, scale: f32) {
         dc,
         Rect::new(r.x, y - h / 2, r.w, h),
         h / 2,
-        srez_ui::STROKE,
-        srez_ui::STROKE,
+        srez_ui::RULE,
+        srez_ui::RULE,
     );
     if x > r.x {
         round(

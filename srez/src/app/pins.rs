@@ -2,7 +2,8 @@
 use super::*;
 use crate::ui::{Button, Icon, Style};
 
-const BAR: i32 = 44;
+const BAR: i32 = 37;
+const FOOT: i32 = 38;
 const EDGE: i32 = 12;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -39,7 +40,7 @@ impl Pin {
         }
     }
     fn content(area: Rect) -> Rect {
-        Rect::new(0, BAR, area.w, (area.h - BAR).max(1))
+        Rect::new(0, BAR, area.w, (area.h - BAR - FOOT).max(1))
     }
     fn image_rect(&self, area: Rect) -> Rect {
         let c = Self::content(area);
@@ -54,22 +55,23 @@ impl Pin {
 }
 
 fn actions(area: Rect) -> [(Rect, PinAction, Icon); 6] {
+    let bottom = area.bottom() - FOOT + 4;
     [
-        (Rect::new(7, 7, 30, 30), PinAction::Minus, Icon::Minus),
-        (Rect::new(40, 7, 30, 30), PinAction::Plus, Icon::Plus),
-        (Rect::new(77, 7, 30, 30), PinAction::Reset, Icon::Fit),
+        (Rect::new(8, bottom, 29, 29), PinAction::Minus, Icon::Minus),
+        (Rect::new(89, bottom, 29, 29), PinAction::Plus, Icon::Plus),
+        (Rect::new(125, bottom, 29, 29), PinAction::Reset, Icon::Fit),
         (
-            Rect::new(area.w - 110, 7, 30, 30),
+            Rect::new(area.w - 118, 4, 30, 29),
             PinAction::Copy,
             Icon::Copy,
         ),
         (
-            Rect::new(area.w - 75, 7, 30, 30),
+            Rect::new(area.w - 82, 4, 40, 29),
             PinAction::Edit,
             Icon::Pen,
         ),
         (
-            Rect::new(area.w - 38, 7, 30, 30),
+            Rect::new(area.w - 36, 4, 29, 29),
             PinAction::Close,
             Icon::Close,
         ),
@@ -83,7 +85,7 @@ impl App {
             .min(f64::from(work.h) * 0.55 / f64::from(frame.h))
             .min(1.0);
         let w = (frame.w as f64 * ratio).round().max(252.) as i32;
-        let h = (frame.h as f64 * ratio).round().max(96.) as i32 + BAR;
+        let h = (frame.h as f64 * ratio).round().max(96.) as i32 + BAR + FOOT;
         let inset = 24 + ((self.pins.len() % 7) as i32 * 18);
         let rect = Rect::new(work.right() - w - inset, work.bottom() - h - inset, w, h);
         let window = unsafe {
@@ -163,8 +165,10 @@ impl App {
             Some(PinDrag::Resize { cursor, start }) => {
                 let d = delta(cursor);
                 let width = (start.w + d.x).clamp(246, (work.right() - start.x).max(246));
-                let height =
-                    (start.h + d.y).clamp(BAR + 74, (work.bottom() - start.y).max(BAR + 74));
+                let height = (start.h + d.y).clamp(
+                    BAR + FOOT + 74,
+                    (work.bottom() - start.y).max(BAR + FOOT + 74),
+                );
                 place(window, Rect::new(start.x, start.y, width, height), true);
             }
             Some(PinDrag::Pan { cursor, start }) => {
@@ -247,8 +251,17 @@ impl App {
     }
 
     pub(super) fn paint_pin(&self, dc: HDC, area: Rect, pin: &Pin) {
-        fill(dc, area, BACK);
-        fill(dc, Rect::new(0, 0, area.w, BAR), PANEL);
+        fill(dc, area, PANEL);
+        label(
+            dc,
+            Rect::new(11, 0, area.w - 135, BAR),
+            "Снимок",
+            13,
+            true,
+            TEXT,
+            false,
+        );
+        fill(dc, Rect::new(0, area.bottom() - FOOT, area.w, 1), LINE);
         let c = Pin::content(area);
         fill(dc, c, srez_ui::CHANNEL);
         unsafe {
@@ -267,26 +280,25 @@ impl App {
             let button = Button::new(r, Action::Close, "", Some(icon), style);
             button.paint(dc, pin.hover, 1.);
         }
-        if area.w >= 276 {
-            let shown = (pin.image_rect(area).w as f64 / pin.frame.w as f64 * 100.).round();
-            let scale = Rect::new(112, 11, area.w - 226, 22);
-            label(
-                dc,
-                scale,
-                &format!("{}%", shown as i32),
-                12,
-                true,
-                MUTED,
-                true,
-            );
-        }
+        let shown = (pin.image_rect(area).w as f64 / pin.frame.w as f64 * 100.).round();
+        let scale = Rect::new(39, area.bottom() - FOOT + 4, 48, 29);
+        label(
+            dc,
+            scale,
+            &format!("{}%", shown as i32),
+            12,
+            true,
+            MUTED,
+            true,
+        );
+        outline(dc, area, LINE, 1);
         let grip = Rect::new(
             area.right() - EDGE - 1,
             area.bottom() - EDGE - 1,
             EDGE + 1,
             EDGE + 1,
         );
-        fill(dc, grip, BACK);
+        fill(dc, grip, PANEL);
         let corner = Point::new(area.right() - 3, area.bottom() - 3);
         for size in [4, 8] {
             line(

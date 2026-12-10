@@ -437,6 +437,7 @@ struct App {
     listen: Option<bool>,
     hook_ok: bool,
     settings_status: String,
+    settings_section: crate::settings::Section,
     snipping_status: crate::snipping::Status,
     selection: Option<Selection>,
     input: Option<Input>,
@@ -537,6 +538,7 @@ pub fn run() {
             listen: None,
             hook_ok: hotkey::start(service),
             settings_status: update_error,
+            settings_section: crate::settings::Section::default(),
             snipping_status: crate::snipping::status(),
             selection: None,
             input: None,
@@ -1502,8 +1504,14 @@ impl App {
                     hide(self.settings);
                     return;
                 }
+                if let Control::Tab(section) = control {
+                    self.cancel_remap();
+                    self.settings_section = section;
+                    invalidate(hwnd);
+                    return;
+                }
                 let action = match control {
-                    Control::Close => unreachable!(),
+                    Control::Close | Control::Tab(_) => unreachable!(),
                     Control::Capture => Action::Hotkey(false),
                     Control::Pin => Action::Hotkey(true),
                     Control::Mode => Action::Mode,
@@ -2349,7 +2357,7 @@ impl App {
         let (width, height) = if matches!(kind, InputKind::Color) {
             (palette::WIDTH, palette::HEIGHT)
         } else {
-            (520, 166)
+            (464, 154)
         };
         let sf = fitting_scale(monitor_scale(m), work, width, height);
         let s = |x| ui::scale(sf, x);
@@ -2357,9 +2365,9 @@ impl App {
         let (value, field) = match kind {
             InputKind::Folder => (
                 self.config.folder.as_os_str().to_owned(),
-                Rect::new(22, 64, 476, 33),
+                Rect::new(16, 54, 432, 35),
             ),
-            InputKind::Text(_) => ("".into(), Rect::new(22, 64, 476, 33)),
+            InputKind::Text(_) => ("".into(), Rect::new(16, 54, 432, 35)),
             InputKind::Color => {
                 let color = self
                     .selection
@@ -2368,7 +2376,7 @@ impl App {
                 let input = ColorInput::new(color);
                 let value = input.picker.hex().into();
                 palette = Some(input);
-                (value, Rect::new(61, 331, 105, 34))
+                (value, Rect::new(225, 279, 111, 32))
             }
         };
         let rect = center(work, s(width), s(height));

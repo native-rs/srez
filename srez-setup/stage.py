@@ -29,7 +29,7 @@ with zipfile.ZipFile(payload / "Srez-Sources.zip", "w", zipfile.ZIP_DEFLATED, 7,
         for name in ("COPYING.LGPLv2.1", "COPYING.LGPLv3", "LICENSE.md"):
             path = next(p for p in archive.getmembers() if p.name.count("/") == 1 and p.name.endswith(f"/{name}"))
             source.writestr(f"Licenses/FFmpeg/{name}", archive.extractfile(path).read())
-    source.write(root / "srez-ui/assets/fonts/OFL.txt", "Licenses/Golos Text/OFL.txt")
+    source.write(root / "srez-ui/assets/fonts/OFL.txt", "Licenses/Inter/OFL.txt")
     existing = set(source.namelist())
     for project in [setup, app]:
         metadata = json.loads(subprocess.check_output([

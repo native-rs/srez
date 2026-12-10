@@ -6,17 +6,16 @@ use srez_ui::{
 use std::sync::OnceLock;
 use tiny_skia::Pixmap;
 
-pub const WIDTH: i32 = 884;
-pub const HEIGHT: i32 = 534;
-const COVER_WIDTH: i32 = 324;
+pub const WIDTH: i32 = 552;
+pub const HEIGHT: i32 = 570;
 
-const CLOSE: Area = Area(835, 20, 32, 32);
-const FIELD_AREA: Area = Area(366, 175, 474, 51);
-const DESKTOP: Area = Area(366, 248, 472, 40);
-const START: Area = Area(366, 294, 472, 40);
-const NATIVE: Area = Area(366, 340, 472, 40);
-const PRIMARY: Area = Area(672, 456, 168, 46);
-const SECONDARY: Area = Area(366, 456, 175, 46);
+const CLOSE: Area = Area(504, 15, 32, 32);
+const FIELD_AREA: Area = Area(32, 215, 488, 43);
+const DESKTOP: Area = Area(32, 281, 488, 48);
+const START: Area = Area(32, 329, 488, 48);
+const NATIVE: Area = Area(32, 377, 488, 48);
+const PRIMARY: Area = Area(362, 502, 158, 42);
+const SECONDARY: Area = Area(32, 502, 178, 42);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -128,18 +127,61 @@ pub fn render(
     focus: Option<Action>,
 ) -> Option<Pixmap> {
     let mut surface = Canvas::new(width, height, WIDTH, HEIGHT)?;
-    surface.cover_art();
-    if !matches!(page, Page::Installing { .. }) {
-        if hover == Some(Action::Close) || focus == Some(Action::Close) {
-            surface.rounded(CLOSE, 6., WASH, None);
-        }
-        if focus == Some(Action::Close) {
-            surface.rounded(CLOSE, 6., WASH, Some(ACCENT));
-        }
-        surface.line(&[(846., 31.), (856., 41.)], MUTED, 1.3);
-        surface.line(&[(856., 31.), (846., 41.)], MUTED, 1.3);
-    }
     let control = Control { hover, focus };
+    let installing = matches!(page, Page::Installing { .. });
+    surface.line(&[(0., 62.), (552., 62.)], RULE, 1.);
+    text(
+        &mut surface,
+        Area(32, 0, 159, 62),
+        "native. / Срез",
+        15.,
+        Weight::Demi,
+        INK,
+    );
+    if !installing {
+        if control.active(Action::Close) {
+            surface.rounded(
+                CLOSE,
+                7.,
+                WASH,
+                (focus == Some(Action::Close)).then_some(ACCENT),
+            );
+        }
+        surface.line(&[(515., 26.), (525., 36.)], MUTED, 1.4);
+        surface.line(&[(525., 26.), (515., 36.)], MUTED, 1.4);
+    }
+
+    let (heading, detail) = match page {
+        Page::Options { updating: true, .. } => (
+            "Обновить Срез",
+            "Папка и ярлыки сохранятся. Перед обновлением закрой Срез в трее.",
+        ),
+        Page::Options { .. } => (
+            "Установить Срез",
+            "Выбери папку и настрой запуск в Windows.",
+        ),
+        Page::Installing { updating: true, .. } => {
+            ("Обновляем Срез", "Windows заменяет файлы приложения.")
+        }
+        Page::Installing { .. } => ("Устанавливаем Срез", "Windows копирует файлы приложения."),
+        Page::Done { existed: true, .. } => ("Срез уже установлен", ""),
+        Page::Done { updated: true, .. } => ("Срез обновлён", ""),
+        Page::Done { .. } => ("Срез установлен", ""),
+        Page::Failed { .. } => ("Установка прервалась", ""),
+    };
+    text(
+        &mut surface,
+        Area(32, 93, 396, 51),
+        heading,
+        34.,
+        Weight::Demi,
+        INK,
+    );
+    surface.paragraph(Area(32, 144, 370, 49), detail, 14., MUTED);
+    surface.picture(Area(423, 78, 105, 105), cover());
+    surface.rounded(Area(0, 476, WIDTH, 94), 0., FIELD, None);
+    surface.line(&[(0., 476.), (552., 476.)], RULE, 1.);
+
     match page {
         Page::Options {
             folder,
@@ -148,168 +190,156 @@ pub fn render(
             startup,
             disable_snipping,
         } => {
-            surface.title(if *updating {
-                "Обновление"
-            } else {
-                "Установить Срез"
-            });
-            surface.text(
-                Area(366, 147, 472, 23),
+            text(
+                &mut surface,
+                Area(32, 185, 383, 26),
                 "Папка установки",
-                14.,
-                Weight::Medium,
+                13.,
+                Weight::Demi,
                 INK,
-                Align::Left,
             );
-            let edge = if control.active(Action::Folder) {
-                ACCENT
-            } else {
-                RULE
-            };
-            surface.rounded(FIELD_AREA, 12., FIELD, Some(edge));
+            let folder_active = control.active(Action::Folder);
+            surface.rounded(
+                FIELD_AREA,
+                8.,
+                if folder_active { FIELD } else { PAPER },
+                Some(if folder_active { ACCENT } else { RULE }),
+            );
+            let limit = if *updating { 454. } else { 360. };
+            let path = surface.shorten_path(folder, limit, 13.);
+            text(
+                &mut surface,
+                Area(46, 215, limit as i32, 43),
+                &path,
+                13.,
+                Weight::Regular,
+                INK,
+            );
             if !updating {
                 surface.text(
-                    Area(382, 176, 333, 49),
-                    &surface.shorten_path(folder, 333., 13.5),
-                    13.5,
-                    Weight::Regular,
-                    INK,
-                    Align::Left,
-                );
-                surface.line(&[(724., 186.), (724., 215.)], RULE, 0.8);
-                surface.text(
-                    Area(729, 176, 105, 49),
+                    Area(414, 215, 104, 43),
                     "Изменить",
-                    13.5,
-                    Weight::Medium,
+                    13.,
+                    Weight::Demi,
                     ACCENT,
                     Align::Center,
                 );
-            } else {
-                surface.text(
-                    Area(382, 176, 436, 49),
-                    &surface.shorten_path(folder, 436., 13.5),
-                    13.5,
-                    Weight::Regular,
-                    INK,
-                    Align::Left,
-                );
-            }
-            if *updating {
-                surface.paragraph(
-                    Area(367, 260, 457, 48),
-                    "Закрой Срез через значок в трее. Папка и ярлыки сохранятся.",
-                    14.,
-                    MUTED,
-                );
-            } else {
-                surface.check(
+                switch(
+                    &mut surface,
                     DESKTOP,
-                    Action::Desktop,
+                    "Создать ярлык на рабочем столе",
                     *desktop,
-                    "Ярлык на рабочем столе",
+                    Action::Desktop,
                     &control,
                 );
-                surface.check(
+                switch(
+                    &mut surface,
                     START,
-                    Action::Start,
-                    *startup,
                     "Запускать при входе в Windows",
+                    *startup,
+                    Action::Start,
                     &control,
                 );
             }
-            surface.check(
+            switch(
+                &mut surface,
                 NATIVE,
-                Action::DisableSnipping,
+                "Отключить штатные «Ножницы»",
                 *disable_snipping,
-                "Выключить штатные «Ножницы»",
+                Action::DisableSnipping,
                 &control,
             );
-            surface.text(
-                Area(399, 378, 435, 25),
-                "Их можно вернуть в настройках Среза.",
-                13.,
+            text(
+                &mut surface,
+                Area(32, 429, 485, 25),
+                "Вернуть «Ножницы» можно в настройках Среза.",
+                12.,
                 Weight::Regular,
                 MUTED,
-                Align::Left,
             );
-            surface.footer();
-            surface.text(
-                Area(367, 456, 263, 46),
+            text(
+                &mut surface,
+                SECONDARY,
                 "Для текущего пользователя",
-                13.,
+                12.,
                 Weight::Regular,
                 MUTED,
-                Align::Left,
             );
-            surface.button(
+            button(
+                &mut surface,
                 PRIMARY,
-                Action::Install,
                 if *updating {
                     "Обновить"
                 } else {
                     "Установить"
                 },
                 true,
+                Action::Install,
                 &control,
             );
         }
-        Page::Installing { seconds, updating } => {
-            surface.title(if *updating {
-                "Обновляем Срез"
-            } else {
-                "Устанавливаем Срез"
-            });
-            surface.paragraph(
-                Area(367, 150, 464, 67),
-                "Windows копирует файлы приложения.",
-                15.,
-                MUTED,
-            );
-            surface.rounded(Area(367, 247, 472, 6), 3., RULE, None);
-            let step =
-                ((1.0 - (seconds * 0.9 * std::f64::consts::PI).cos()) / 2.0 * 352.0).round() as i32;
-            surface.rounded(Area(367 + step, 247, 120, 6), 3., ACCENT, None);
+        Page::Installing { seconds, .. } => {
+            surface.rounded(Area(32, 221, 488, 8), 4., WASH, None);
+            let position = (183. * (1. - (seconds * 3.).cos())) as i32;
+            surface.rounded(Area(32 + position, 221, 122, 8), 4., ACCENT, None);
         }
-        Page::Done {
-            note,
-            existed,
-            updated,
-        } => {
-            let heading = if *existed {
-                "Срез уже установлен"
-            } else if *updated {
-                "Срез обновлён"
+        Page::Done { note, .. } => {
+            surface.rounded(Area(32, 191, 488, 108), 10., FIELD, Some(RULE));
+            if let Some(note) = note {
+                surface.paragraph(Area(48, 210, 449, 73), note, 14., MUTED);
             } else {
-                "Срез установлен"
-            };
-            surface.title(heading);
-            let body = note.unwrap_or(
-                "Горячие клавиши и настройки захвата доступны через значок Среза в трее.",
-            );
-            surface.paragraph(Area(367, 150, 464, 125), body, 16., MUTED);
-            surface.footer();
-            surface.button(
+                text(
+                    &mut surface,
+                    Area(48, 203, 448, 32),
+                    "Первая съёмка",
+                    15.,
+                    Weight::Demi,
+                    INK,
+                );
+                surface.paragraph(
+                    Area(48, 239, 441, 47),
+                    "Открой Срез и нажми горячие клавиши, указанные в его настройках.",
+                    14.,
+                    MUTED,
+                );
+            }
+            button(
+                &mut surface,
                 SECONDARY,
-                Action::Manage,
                 "Приложения Windows",
                 false,
+                Action::Manage,
                 &control,
             );
-            surface.button(PRIMARY, Action::Launch, "Открыть Срез", true, &control);
+            button(
+                &mut surface,
+                PRIMARY,
+                "Открыть Срез",
+                true,
+                Action::Launch,
+                &control,
+            );
         }
         Page::Failed { message, log } => {
-            surface.title("Установка прервалась");
-            surface.paragraph(Area(367, 150, 464, 160), message, 16., MUTED);
-            surface.footer();
+            let error = srez_ui::DANGER;
+            surface.rounded(Area(32, 191, 488, 178), 10., srez_ui::DANGER_WASH, None);
+            surface.paragraph(Area(48, 211, 448, 138), message, 14., error);
             if *log {
-                surface.button(SECONDARY, Action::Log, "Открыть журнал", false, &control);
+                button(
+                    &mut surface,
+                    SECONDARY,
+                    "Открыть журнал",
+                    false,
+                    Action::Log,
+                    &control,
+                );
             }
-            surface.button(PRIMARY, Action::Back, "Назад", true, &control);
+            button(&mut surface, PRIMARY, "Назад", true, Action::Back, &control);
         }
     }
     Some(surface.finish())
 }
+
 struct Control {
     hover: Option<Action>,
     focus: Option<Action>,
@@ -320,136 +350,89 @@ impl Control {
     }
 }
 
-trait SetupCanvas {
-    fn cover_art(&mut self);
-    fn title(&mut self, text: &str);
-    fn footer(&mut self);
-    fn check(
-        &mut self,
-        area: Area,
-        action: Action,
-        checked: bool,
-        caption: &str,
-        control: &Control,
-    );
-    fn button(&mut self, area: Area, action: Action, title: &str, primary: bool, control: &Control);
+fn text(
+    surface: &mut Canvas,
+    area: Area,
+    label: &str,
+    size: f32,
+    weight: Weight,
+    color: srez_ui::Rgb,
+) {
+    surface.text(area, label, size, weight, color, Align::Left);
 }
 
-impl SetupCanvas for Canvas {
-    fn cover_art(&mut self) {
-        self.picture(Area(0, 0, COVER_WIDTH, HEIGHT), cover());
-        self.text(
-            Area(33, 28, 240, 32),
-            "native. /",
-            15.,
-            Weight::Demi,
-            (173, 186, 183),
-            Align::Left,
+fn switch(
+    surface: &mut Canvas,
+    area: Area,
+    label: &str,
+    enabled: bool,
+    action: Action,
+    control: &Control,
+) {
+    if control.active(action) {
+        surface.rounded(
+            area,
+            8.,
+            FIELD,
+            (control.focus == Some(action)).then_some(ACCENT),
         );
-        self.text(
-            Area(31, 64, 259, 58),
-            "Срез",
-            47.,
-            Weight::Demi,
+    }
+    let Area(x, y, w, h) = area;
+    surface.line(
+        &[(x as f32, (y + h) as f32), ((x + w) as f32, (y + h) as f32)],
+        RULE,
+        1.,
+    );
+    text(
+        surface,
+        Area(x + 2, y, w - 84, h),
+        label,
+        14.,
+        Weight::Medium,
+        INK,
+    );
+    let bg = if enabled { ACCENT } else { WASH };
+    surface.rounded(
+        Area(x + w - 48, y + 13, 44, 22),
+        11.,
+        bg,
+        (!enabled).then_some(RULE),
+    );
+    surface.rounded(
+        Area(x + w - if enabled { 24 } else { 44 }, y + 16, 16, 16),
+        8.,
+        WHITE,
+        (!enabled).then_some(RULE),
+    );
+}
+
+fn button(
+    surface: &mut Canvas,
+    area: Area,
+    label: &str,
+    primary: bool,
+    action: Action,
+    control: &Control,
+) {
+    let (fill, edge, ink) = if primary {
+        (
+            if control.active(action) {
+                ACCENT_HOVER
+            } else {
+                ACCENT
+            },
+            ACCENT,
             WHITE,
-            Align::Left,
-        );
-        self.text(
-            Area(34, 458, 260, 30),
-            "Снимки и запись экрана",
-            14.,
-            Weight::Medium,
-            WHITE,
-            Align::Left,
-        );
+        )
+    } else {
+        (if control.active(action) { WASH } else { PAPER }, RULE, INK)
+    };
+    if control.focus == Some(action) {
+        let Area(x, y, w, h) = area;
+        surface.rounded(Area(x - 3, y - 3, w + 6, h + 6), 10., PAPER, Some(ACCENT));
     }
-    fn title(&mut self, text: &str) {
-        self.text(
-            Area(364, 58, 477, 74),
-            text,
-            43.,
-            Weight::Demi,
-            INK,
-            Align::Left,
-        );
-    }
-    fn footer(&mut self) {
-        self.line(&[(366., 433.), (840., 433.)], RULE, 1.);
-    }
-    fn check(
-        &mut self,
-        area: Area,
-        action: Action,
-        checked: bool,
-        caption: &str,
-        control: &Control,
-    ) {
-        if control.active(action) {
-            self.rounded(
-                area,
-                7.,
-                WASH,
-                (control.focus == Some(action)).then_some(ACCENT),
-            );
-        }
-        let x = area.0 + 4;
-        let y = area.1 + 11;
-        let box_ = Area(x, y, 18, 18);
-        let edge = if checked { ACCENT } else { (149, 136, 127) };
-        self.rounded(box_, 4., if checked { ACCENT } else { FIELD }, Some(edge));
-        if checked {
-            self.line(
-                &[
-                    (x as f32 + 4.3, y as f32 + 9.1),
-                    (x as f32 + 7.7, y as f32 + 12.3),
-                    (x as f32 + 13.8, y as f32 + 5.9),
-                ],
-                WHITE,
-                1.7,
-            );
-        }
-        self.text(
-            Area(area.0 + 33, area.1, area.2 - 33, area.3),
-            caption,
-            15.,
-            Weight::Regular,
-            INK,
-            Align::Left,
-        );
-    }
-    fn button(
-        &mut self,
-        area: Area,
-        action: Action,
-        title: &str,
-        primary: bool,
-        control: &Control,
-    ) {
-        let active = control.active(action);
-        let (bg, edge, fg) = if primary {
-            (if active { ACCENT_HOVER } else { ACCENT }, None, WHITE)
-        } else {
-            (
-                if active { WASH } else { PAPER },
-                Some(if control.focus == Some(action) {
-                    ACCENT
-                } else {
-                    RULE
-                }),
-                INK,
-            )
-        };
-        if primary && control.focus == Some(action) {
-            self.rounded(
-                Area(area.0 - 3, area.1 - 3, area.2 + 6, area.3 + 6),
-                11.,
-                PAPER,
-                Some(ACCENT),
-            );
-        }
-        self.rounded(area, 12., bg, edge);
-        self.text(area, title, 14., Weight::Medium, fg, Align::Center);
-    }
+    surface.rounded(area, 8., fill, Some(edge));
+    surface.text(area, label, 14., Weight::Demi, ink, Align::Center);
 }
 
 #[cfg(not(windows))]

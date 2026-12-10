@@ -247,7 +247,7 @@ impl Setup {
                     ScreenToClient(window, &mut p);
                 }
                 let logical = window_point(window, p);
-                if (0..640).contains(&logical.x) && (0..58).contains(&logical.y) {
+                if (0..488).contains(&logical.x) && (0..62).contains(&logical.y) {
                     return Some(HTCAPTION as isize);
                 }
                 return None;

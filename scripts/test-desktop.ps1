@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Package,
-    [string]$Replacement
+    [string]$Replacement,
+    [string]$Screenshots
 )
 $ErrorActionPreference = 'Stop'
 
@@ -165,6 +166,15 @@ public static class SrezDesktop
         }
         finally { CloseClipboard(); }
     }
+    public static void Save(Rectangle area, string path)
+    {
+        using (var bmp = new Bitmap(area.Width, area.Height))
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.CopyFromScreen(area.Location, Point.Empty, area.Size, CopyPixelOperation.SourceCopy);
+            bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        }
+    }
     public static Color Pixel(int x, int y)
     {
         using (var bmp = new Bitmap(1, 1))
@@ -199,12 +209,17 @@ function Start-Capture {
     Message $service 32779
     Wait-Until 'capture overlay opens' { Visible 'overlay' }
 }
-function Select-Mode($buttonX, $toolbarWidth = 620, $toolbarY = 74) {
+function Select-Mode($buttonX, $toolbarWidth = 544, $toolbarY = 38) {
     $left = [int][Math]::Floor(($screen.Width - $toolbarWidth) / 2)
     [SrezDesktop]::Click($sx + $left + $buttonX, $sy + $toolbarY)
     Start-Sleep -Milliseconds 200
 }
 function Select-Area { [SrezDesktop]::Drag($left, $top, $right, $bottom) }
+function Save-View($name, [Drawing.Rectangle]$bounds) {
+    if (!$Screenshots) { return }
+    Start-Sleep -Milliseconds 140
+    [SrezDesktop]::Save($bounds, (Join-Path $Screenshots "$name.png"))
+}
 function Get-Image([uint32]$since) {
     Wait-Until 'clipboard updates with an image' {
         ([SrezDesktop]::GetClipboardSequenceNumber() -ne $since) -and $null -ne [SrezDesktop]::Image()
@@ -235,6 +250,7 @@ if ($screen.Width -lt 800 -or $screen.Height -lt 640 -or ![SrezDesktop]::SetCurs
     Write-Host 'Desktop smoke skipped: no usable 800x640 desktop.'
     exit 0
 }
+if ($Screenshots) { New-Item -ItemType Directory -Force $Screenshots | Out-Null }
 $left = $sx + 120
 $top = $sy + 188
 $right = $sx + 664
@@ -267,49 +283,72 @@ try {
     $service = Get-Window 'service'
     Message $service 32780
     Wait-Until 'settings opens' { Visible 'settings' }
+    $settings = [SrezDesktop]::Bounds((Get-Window 'settings'))
+    $settingsScale = $settings.Width / 672.0
+    Save-View 'settings-capture' $settings
+    [SrezDesktop]::Click($settings.X + 176 * $settingsScale, $settings.Y + 82 * $settingsScale)
+    Save-View 'settings-video' $settings
+    [SrezDesktop]::Click($settings.X + 554 * $settingsScale, $settings.Y + 327 * $settingsScale)
+    Wait-Until 'system sound control on the recording tab persists' {
+        $settingsFile = Join-Path $profileDir 'settings.json'
+        (Get-Content $settingsFile -Raw | ConvertFrom-Json).sound -eq $true
+    }
+    [SrezDesktop]::Click($settings.X + 554 * $settingsScale, $settings.Y + 327 * $settingsScale)
+    Wait-Until 'system sound setting switches back' {
+        (Get-Content (Join-Path $profileDir 'settings.json') -Raw | ConvertFrom-Json).sound -eq $false
+    }
+    [SrezDesktop]::Click($settings.X + 277 * $settingsScale, $settings.Y + 82 * $settingsScale)
+    Save-View 'settings-windows' $settings
     Message (Get-Window 'settings') 16
     Wait-Until 'settings closes' { !(Visible 'settings') }
 
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
     Start-Capture
+    $toolbarRegion = [Drawing.Rectangle]::new($sx + [int](($screen.Width - 544) / 2) - 13, $sy + 3, 570, 76)
+    Save-View 'capture' $toolbarRegion
     Select-Area
     $shot = Get-Image $before
     if ($shot[0] -ne ($right - $left) -or $shot[1] -ne ($bottom - $top)) { throw 'Wrong screenshot dimensions.' }
     Message $service 32784
     Wait-Until 'snapshot pins' { Visible 'pin' }
     $pin = [SrezDesktop]::Bounds((Get-Window 'pin'))
-    [SrezDesktop]::Click($pin.X + 55, $pin.Y + 20)
+    Save-View 'pin' $pin
+    [SrezDesktop]::Click($pin.X + 103, $pin.Bottom - 19)
     Message (Get-Window 'pin') 16
     Wait-Until 'pin closes' { !(Visible 'pin') }
 
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
     Start-Capture
-    Select-Mode 495 620 35
+    Select-Mode 484
     $repeat = Get-Image $before
     if ($repeat[0] -ne $shot[0] -or $repeat[1] -ne $shot[1]) { throw 'Repeat capture dimensions changed.' }
 
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
     Start-Capture
-    Select-Mode 215
+    Select-Mode 190
     Select-Area
-    $panelX = [int](($left + $right - 628) / 2)
+    $panelX = [int](($left + $right - 614) / 2)
     $panelY = $bottom + 13
-    [SrezDesktop]::Click($panelX + 103, $panelY + 30)
-    [SrezDesktop]::Click($panelX + 103, $panelY + 62 + 7 + 32 + 34 + 16)
+    Save-View 'editor' ([Drawing.Rectangle]::new($panelX - 1, $top - 7, 616, $panelY - $top + 60))
+    [SrezDesktop]::Click($panelX + 103, $panelY + 26)
+    $menuY = $panelY + 52 + 7
+    if ($menuY + 140 -gt $screen.Bottom) { $menuY = $panelY - 7 - 140 }
+    [SrezDesktop]::Click($panelX + 103, $menuY + 32 + 34 + 16)
     [SrezDesktop]::Drag($left + 30, $top + 40, $left + 230, $top + 60)
-    [SrezDesktop]::Click($panelX + 523, $panelY + 29)
+    [SrezDesktop]::Click($panelX + 523, $panelY + 26)
     $edit = Get-Image $before
     if ($edit[2] -eq $shot[2]) { throw 'Annotated image is identical to original.' }
 
     Write-Host 'Settings, screenshot, repeat, pin and brush menu passed.'
     Start-Capture
-    Select-Mode 349
+    Select-Mode 292
     Select-Area
-    $videoX = $sx + [int][Math]::Floor(($screen.Width - 620) / 2)
-    [SrezDesktop]::Click($videoX + 519, $sy + 172)
+    $videoX = $sx + [int][Math]::Floor(($screen.Width - 544) / 2)
+    [SrezDesktop]::Click($videoX + 463, $sy + 132)
     Wait-Until 'recording bar appears' { Recorder-Visible }
     $fixture.Animate($true)
     $bar = [SrezDesktop]::Bounds((Get-Window 'recorder'))
+    Save-View 'recording' $bar
     $region = [Drawing.Rectangle]::FromLTRB($left, $top, $right, $bottom)
     if ($bar.IntersectsWith($region)) { throw 'Recorder controls overlap the recording.' }
     Wait-Until 'outside area dims' { ([SrezDesktop]::Pixel($sx + 35, $top + 25)).R -lt 180 }
@@ -329,7 +368,7 @@ try {
     Write-Host "Live recording file length: directory $($raw.Length), open handle $bytes."
     Start-Sleep -Milliseconds 1200
     if (!(Recorder-Visible) -or (Visible 'preview')) { throw 'A normal click stopped recording.' }
-    [SrezDesktop]::Click($bar.X + 202, $bar.Y + 27)
+    [SrezDesktop]::Click($bar.X + 175, $bar.Y + 25)
     Wait-Until 'recording preview opens after clicking Stop' { Visible 'preview' } 25
     $fixture.Animate($false)
     $saved = Get-ChildItem $videos -Filter '*.mp4' | Select-Object -First 1
@@ -337,18 +376,19 @@ try {
     Wait-Until 'dimmer clears after stop' { ([SrezDesktop]::Pixel($sx + 35, $top + 25)).R -gt 180 }
 
     $preview = [SrezDesktop]::Bounds((Get-Window 'preview'))
-    $scale = $preview.Width / 878.0
-    [SrezDesktop]::Drag($preview.X + 38 * $scale, $preview.Y + 400 * $scale,
-        $preview.X + 103 * $scale, $preview.Y + 400 * $scale)
+    $scale = $preview.Width / 718.0
+    Save-View 'export' $preview
+    [SrezDesktop]::Drag($preview.X + 32 * $scale, $preview.Y + 354 * $scale,
+        $preview.X + 103 * $scale, $preview.Y + 354 * $scale)
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
-    [SrezDesktop]::Click($preview.X + 702 * $scale, $preview.Y + 380 * $scale)
+    [SrezDesktop]::Click($preview.X + 621 * $scale, $preview.Y + 557 * $scale)
     Wait-Until 'MP4 export completes' { [SrezDesktop]::GetClipboardSequenceNumber() -ne $before } 35
     $mp4 = [Windows.Forms.Clipboard]::GetFileDropList()[0]
     if (!(Test-Path $mp4) -or [IO.Path]::GetExtension($mp4) -ne '.mp4') { throw 'Copy MP4 did not put a valid file in the clipboard.' }
 
-    [SrezDesktop]::Click($preview.X + 775 * $scale, $preview.Y + 154 * $scale)
+    [SrezDesktop]::Click($preview.X + 204 * $scale, $preview.Y + 466 * $scale)
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
-    [SrezDesktop]::Click($preview.X + 702 * $scale, $preview.Y + 380 * $scale)
+    [SrezDesktop]::Click($preview.X + 621 * $scale, $preview.Y + 557 * $scale)
     Wait-Until 'GIF export completes' { [SrezDesktop]::GetClipboardSequenceNumber() -ne $before } 35
     $gif = [Windows.Forms.Clipboard]::GetFileDropList()[0]
     if (!(Test-Path $gif) -or [IO.Path]::GetExtension($gif) -ne '.gif') { throw 'Copy GIF did not put a valid file in the clipboard.' }
@@ -358,10 +398,10 @@ try {
     Wait-Until 'preview closes' { !(Visible 'preview') }
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
     Start-Capture
-    Select-Mode 504
+    Select-Mode 397
     Select-Area
-    $scrollX = $sx + [int][Math]::Floor(($screen.Width - 620) / 2)
-    [SrezDesktop]::Click($scrollX + 516, $sy + 125)
+    $scrollX = $sx + [int][Math]::Floor(($screen.Width - 544) / 2)
+    [SrezDesktop]::Click($scrollX + 457, $sy + 87)
     Wait-Until 'scrolling capture yields a clipboard image' {
         [SrezDesktop]::GetClipboardSequenceNumber() -ne $before
     } 25
