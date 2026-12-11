@@ -1,11 +1,9 @@
-<p>
-  <picture>
-    <source media="(prefers-reduced-motion: no-preference)" srcset="media/showcase.webp" type="image/webp">
-    <img src="media/showcase.png" alt="Срез — снимки, разметка и запись экрана" width="1160">
-  </picture>
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/srez-dark.svg">
+  <img src="media/srez-light.svg" alt="Срез — снимки, разметка и запись экрана" width="100%">
+</picture>
 
-Сними нужное, отметь важное и сразу вставь результат в чат.
+<picture><source media="(prefers-color-scheme: dark)" srcset="media/logo-dark.svg"><img src="media/logo-light.svg" width="24" height="24" alt=""></picture> Сними нужное, отметь важное и сразу вставь результат в чат.
 
 **[Скачать для Windows x64](https://github.com/native-rs/srez/releases/latest)** · [Снимки интерфейса](#интерфейс-native) · [Каталог native.](https://github.com/native-rs#компоненты)
 
