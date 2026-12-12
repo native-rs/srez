@@ -260,6 +260,9 @@ function Test-SetupWindow {
         }
         if ($wizard.ExitCode -ne 0) { throw 'Setup failed' }
         if ((Get-FileHash $exe).Hash -ne (Get-FileHash $binary.FullName).Hash) { throw 'Embedded MSI mismatch' }
+        $version = (Get-Content 'release-version' -Raw).Trim()
+        $heading = Get-Content (Join-Path (Split-Path $exe) 'Readme.txt') -First 1
+        if (!$heading.Contains(" $version ")) { throw 'Installed help has the wrong version' }
         $remove = Start-Process msiexec.exe -ArgumentList "/x `"$Package`" /qn /norestart" -PassThru -Wait
         if ($remove.ExitCode -notin 0,3010 -or (Test-Path $exe)) { throw 'Removal failed' }
         Write-Host 'EXE wizard installation, binary check and removal passed.'
