@@ -1,8 +1,6 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
-use srez_ui::{
-    ACCENT, ACCENT_HOVER, Align, Area, Canvas, FIELD, INK, MUTED, PAPER, RULE, WASH, WHITE, Weight,
-};
+use srez_ui::{Align, Area, Canvas, Weight};
 use std::sync::OnceLock;
 use tiny_skia::Pixmap;
 
@@ -127,6 +125,7 @@ pub fn render(
     focus: Option<Action>,
 ) -> Option<Pixmap> {
     let mut surface = Canvas::new(width, height, WIDTH, HEIGHT)?;
+    let colors = surface.palette;
     let control = Control { hover, focus };
     let installing = matches!(page, Page::Installing { .. });
     surface.picture(Area(24, 8, 34, 34), cover());
@@ -136,20 +135,20 @@ pub fn render(
         "Срез",
         14.,
         Weight::Demi,
-        INK,
+        colors.ink,
     );
-    surface.line(&[(24., 50.), (494., 50.)], RULE, 1.);
+    surface.line(&[(24., 50.), (494., 50.)], colors.rule, 1.);
     if !installing {
         if control.active(Action::Close) {
             surface.rounded(
                 CLOSE,
                 5.,
-                WASH,
-                (focus == Some(Action::Close)).then_some(ACCENT),
+                colors.wash,
+                (focus == Some(Action::Close)).then_some(colors.accent),
             );
         }
-        surface.line(&[(482., 20.), (492., 30.)], MUTED, 1.4);
-        surface.line(&[(492., 20.), (482., 30.)], MUTED, 1.4);
+        surface.line(&[(482., 20.), (492., 30.)], colors.muted, 1.4);
+        surface.line(&[(492., 20.), (482., 30.)], colors.muted, 1.4);
     }
 
     let heading = match page {
@@ -168,10 +167,10 @@ pub fn render(
         heading,
         25.,
         Weight::Demi,
-        INK,
+        colors.ink,
     );
-    surface.rounded(Area(0, 325, WIDTH, 79), 0., FIELD, None);
-    surface.line(&[(0., 325.), (518., 325.)], RULE, 1.);
+    surface.rounded(Area(0, 325, WIDTH, 79), 0., colors.field, None);
+    surface.line(&[(0., 325.), (518., 325.)], colors.rule, 1.);
 
     match page {
         Page::Options {
@@ -187,14 +186,14 @@ pub fn render(
                 "Папка установки",
                 13.,
                 Weight::Demi,
-                INK,
+                colors.ink,
             );
             let folder_active = control.active(Action::Folder);
             surface.rounded(
                 FIELD_AREA,
                 8.,
-                if folder_active { FIELD } else { PAPER },
-                Some(if folder_active { ACCENT } else { RULE }),
+                if folder_active { colors.field } else { colors.paper },
+                Some(if folder_active { colors.accent } else { colors.rule }),
             );
             let limit = if *updating { 435. } else { 350. };
             let path = surface.shorten_path(folder, limit, 13.);
@@ -204,7 +203,7 @@ pub fn render(
                 &path,
                 13.,
                 Weight::Regular,
-                INK,
+                colors.ink,
             );
             if !updating {
                 surface.text(
@@ -212,7 +211,7 @@ pub fn render(
                     "Изменить",
                     13.,
                     Weight::Demi,
-                    ACCENT,
+                    colors.accent,
                     Align::Center,
                 );
                 option(
@@ -233,7 +232,7 @@ pub fn render(
                 );
             }
             if *updating {
-                surface.paragraph(Area(25, 187, 456, 58), "Закрой Срез в трее перед продолжением. Настройки и папка установки сохранятся.", 13., MUTED);
+                surface.paragraph(Area(25, 187, 456, 58), "Закрой Срез в трее перед продолжением. Настройки и папка установки сохранятся.", 13., colors.muted);
             }
             option(
                 &mut surface,
@@ -249,7 +248,7 @@ pub fn render(
                 "Вернуть «Ножницы» можно в настройках Среза.",
                 12.,
                 Weight::Regular,
-                MUTED,
+                colors.muted,
             );
             text(
                 &mut surface,
@@ -257,7 +256,7 @@ pub fn render(
                 "Для текущего пользователя",
                 12.,
                 Weight::Regular,
-                MUTED,
+                colors.muted,
             );
             button(
                 &mut surface,
@@ -279,17 +278,17 @@ pub fn render(
                 "Windows копирует файлы приложения.",
                 13.,
                 Weight::Regular,
-                MUTED,
+                colors.muted,
             );
-            surface.rounded(Area(24, 148, 470, 6), 3., WASH, None);
+            surface.rounded(Area(24, 148, 470, 3), 1.5, colors.wash, None);
             let position = (174. * (1. - (seconds * 3.).cos())) as i32;
-            surface.rounded(Area(24 + position, 148, 122, 6), 3., ACCENT, None);
+            surface.rounded(Area(24 + position, 148, 122, 3), 1.5, colors.accent, None);
         }
         Page::Done { note, .. } => {
             let detail = note.unwrap_or(
                 "Значок Среза появится в трее. Через него можно открыть захват и настройки.",
             );
-            surface.paragraph(Area(24, 108, 465, 104), detail, 14., MUTED);
+            surface.paragraph(Area(24, 108, 465, 104), detail, 14., colors.muted);
             button(
                 &mut surface,
                 SECONDARY,
@@ -308,8 +307,8 @@ pub fn render(
             );
         }
         Page::Failed { message, log } => {
-            let error = srez_ui::DANGER;
-            surface.rounded(Area(24, 108, 470, 169), 10., srez_ui::DANGER_WASH, None);
+            let error = colors.danger;
+            surface.rounded(Area(24, 108, 470, 169), 10., colors.danger_wash, None);
             surface.paragraph(Area(39, 121, 438, 143), message, 14., error);
             if *log {
                 button(
@@ -356,12 +355,13 @@ fn option(
     action: Action,
     control: &Control,
 ) {
+    let colors = surface.palette;
     if control.active(action) {
         surface.rounded(
             area,
             8.,
-            FIELD,
-            (control.focus == Some(action)).then_some(ACCENT),
+            colors.field,
+            (control.focus == Some(action)).then_some(colors.accent),
         );
     }
     let Area(x, y, w, h) = area;
@@ -369,15 +369,15 @@ fn option(
     surface.rounded(
         box_area,
         3.,
-        if enabled { ACCENT } else { PAPER },
-        Some(if enabled { ACCENT } else { MUTED }),
+        if enabled { colors.accent } else { colors.paper },
+        Some(if enabled { colors.accent } else { colors.muted }),
     );
     if enabled {
         let x = x as f32;
         let y = y as f32;
         surface.line(
             &[(x + 6., y + 17.), (x + 9.5, y + 20.), (x + 15., y + 13.5)],
-            WHITE,
+            colors.white,
             1.5,
         );
     }
@@ -387,7 +387,7 @@ fn option(
         label,
         14.,
         Weight::Medium,
-        INK,
+        colors.ink,
     );
 }
 
@@ -399,22 +399,23 @@ fn button(
     action: Action,
     control: &Control,
 ) {
+    let colors = surface.palette;
     let (fill, edge, ink) = if primary {
         (
             if control.active(action) {
-                ACCENT_HOVER
+                colors.accent_hover
             } else {
-                ACCENT
+                colors.accent
             },
-            ACCENT,
-            WHITE,
+            colors.accent,
+            colors.white,
         )
     } else {
-        (if control.active(action) { WASH } else { PAPER }, RULE, INK)
+        (if control.active(action) { colors.wash } else { colors.paper }, colors.rule, colors.ink)
     };
     if control.focus == Some(action) {
         let Area(x, y, w, h) = area;
-        surface.rounded(Area(x - 3, y - 3, w + 6, h + 6), 10., PAPER, Some(ACCENT));
+        surface.rounded(Area(x - 3, y - 3, w + 6, h + 6), 10., colors.paper, Some(colors.accent));
     }
     surface.rounded(area, 6., fill, Some(edge));
     surface.text(area, label, 14., Weight::Demi, ink, Align::Center);

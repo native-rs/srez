@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$Package,
     [string]$Replacement,
-    [string]$Screenshots
+    [string]$Screenshots,
+    [string]$Setup
 )
 $ErrorActionPreference = 'Stop'
 
@@ -204,6 +205,60 @@ function Message($window, $code) {
         throw "Cannot post message $code to $window"
     }
 }
+function Test-WindowTheme([IntPtr]$Handle, [string]$Name) {
+    if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { return }
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    $property = 'AppsUseLightTheme'
+    $old = Get-ItemPropertyValue $key $property -ErrorAction SilentlyContinue
+    if (!(Test-Path $key)) { New-Item $key -Force | Out-Null }
+    $box = [SrezDesktop]::Bounds($Handle)
+    try {
+        foreach ($mode in @(0,1)) {
+            New-ItemProperty $key -Name $property -Value $mode -PropertyType DWord -Force | Out-Null
+            Message $Handle 26
+            $value = if ($mode) { 255 } else { 28 }
+            $theme = if ($mode) { 'light' } else { 'dark' }
+            Wait-Until "$Name switches to $theme" {
+                $c = [SrezDesktop]::Pixel($box.X + 11, $box.Y + 70)
+                ($c.R -eq $value) -and ($c.G -eq $value) -and ($c.B -eq $value)
+            }
+            Save-View "$Name-$theme" $box
+        }
+        Write-Host "$Name changed to dark and light without a restart."
+    } finally {
+        if ($null -eq $old) { Remove-ItemProperty $key $property -ErrorAction SilentlyContinue }
+        else { New-ItemProperty $key -Name $property -Value $old -PropertyType DWord -Force | Out-Null }
+        Message $Handle 26
+    }
+}
+function Test-SetupWindow {
+    if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Requires isolated hosted Windows.' }
+    $exe = Join-Path $env:LOCALAPPDATA 'Programs\Srez\Srez.exe'
+    if (Test-Path -LiteralPath $exe) { throw 'Expected a clean machine' }
+    $wizard = Start-Process $Setup -PassThru
+    try {
+        Wait-Until 'setup opens' { $wizard.Refresh(); $wizard.MainWindowHandle -ne [IntPtr]::Zero }
+        $window = $wizard.MainWindowHandle
+        Test-WindowTheme $window 'setup'
+        if (![SrezDesktop]::PostMessage($window, 256, [UIntPtr]13, [IntPtr]::Zero)) { throw 'Enter failed' }
+        Wait-Until 'setup places application' { Test-Path -LiteralPath $exe } 60
+        Wait-Until 'install record appears' { Test-Path 'HKCU:\Software\Srez\Install' } 30
+        Start-Sleep -Seconds 3
+        Save-View 'setup-complete' ([SrezDesktop]::Bounds($window))
+        Wait-Until 'setup closes after installation' {
+            if (!$wizard.HasExited) { [void]$wizard.CloseMainWindow() }
+            $wizard.HasExited
+        }
+        if ($wizard.ExitCode -ne 0) { throw 'Setup failed' }
+        if ((Get-FileHash $exe).Hash -ne (Get-FileHash $binary.FullName).Hash) { throw 'Embedded MSI mismatch' }
+        $remove = Start-Process msiexec.exe -ArgumentList "/x `"$Package`" /qn /norestart" -PassThru -Wait
+        if ($remove.ExitCode -notin 0,3010 -or (Test-Path $exe)) { throw 'Removal failed' }
+        Write-Host 'EXE wizard installation, binary check and removal passed.'
+    } finally {
+        if (!$wizard.HasExited) { [void]$wizard.CloseMainWindow() }
+        $wizard.Dispose()
+    }
+}
 function Start-Capture {
     [void][SrezDesktop]::SetCursorPos($sx + 100, $sy + 180)
     Message $service 32779
@@ -239,6 +294,7 @@ function Readable-Length($file) {
 [void][SrezDesktop]::SetProcessDPIAware()
 $inputDesktop = [SrezDesktop]::OpenInputDesktop(0, $false, 0x101)
 if ($inputDesktop -eq [IntPtr]::Zero) {
+    if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') { throw 'Hosted runner has no interactive desktop' }
     Write-Host 'Desktop smoke skipped: no interactive input desktop.'
     exit 0
 }
@@ -247,6 +303,7 @@ $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 $sx = $screen.X
 $sy = $screen.Y
 if ($screen.Width -lt 800 -or $screen.Height -lt 640 -or ![SrezDesktop]::SetCursorPos($sx + 5, $sy + 5)) {
+    if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') { throw 'Hosted runner has no interactive desktop' }
     Write-Host 'Desktop smoke skipped: no usable 800x640 desktop.'
     exit 0
 }
@@ -266,6 +323,7 @@ try {
     if ($extract.ExitCode -notin 0, 3010) { throw "Extracting MSI failed: $($extract.ExitCode)" }
     $binary = Get-ChildItem $root -Recurse -Filter 'Srez.exe' | Select-Object -First 1
     if (!$binary) { throw 'Srez.exe is missing from package.' }
+    if ($Setup) { Test-SetupWindow }
     if ($Replacement) {
         Copy-Item -LiteralPath (Resolve-Path -LiteralPath $Replacement) -Destination $binary.FullName -Force
     }
@@ -296,6 +354,7 @@ try {
     }
     [SrezDesktop]::Click($settings.X + 176 * $settingsScale, $settings.Y + 82 * $settingsScale)
     Save-View 'settings-video' $settings
+    Test-WindowTheme (Get-Window 'settings') 'settings-video'
     [SrezDesktop]::Click($settings.X + 554 * $settingsScale, $settings.Y + 304 * $settingsScale)
     Wait-Until 'system sound control on the recording tab persists' {
         $settingsFile = Join-Path $profileDir 'settings.json'

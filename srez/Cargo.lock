@@ -295,6 +295,7 @@ version = "0.1.0"
 dependencies = [
  "ab_glyph",
  "tiny-skia",
+ "windows-sys",
 ]
 
 [[package]]

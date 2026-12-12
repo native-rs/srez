@@ -944,6 +944,11 @@ impl App {
                 }
                 Some(0)
             }
+            WM_SETTINGCHANGE | WM_THEMECHANGED if hwnd == self.settings => {
+                srez_ui::refresh_theme();
+                invalidate(hwnd);
+                Some(0)
+            }
             WM_DISPLAYCHANGE if hwnd == self.overlay && self.selection.is_some() => {
                 self.close_capture();
                 Some(0)
@@ -1204,6 +1209,7 @@ impl App {
     }
 
     fn show_settings(&mut self) {
+        srez_ui::refresh_theme();
         self.snipping_status = crate::snipping::status();
         let (monitor, _, work) = monitor(cursor());
         use crate::settings::{HEIGHT, WIDTH};

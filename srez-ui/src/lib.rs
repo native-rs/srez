@@ -4,6 +4,8 @@ use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke
 
 pub type Rgb = (u8, u8, u8);
 mod palette;
+mod theme;
+pub use theme::refresh_theme;
 pub use palette::*;
 
 #[derive(Clone, Copy)]
@@ -33,6 +35,7 @@ fn font(weight: Weight) -> &'static FontRef<'static> {
     slot.get_or_init(|| FontRef::try_from_slice(bytes).expect("bundled Inter font"))
 }
 pub struct Canvas {
+    pub palette: Palette,
     image: Pixmap,
     sx: f32,
     sy: f32,
@@ -55,7 +58,12 @@ fn paint(color: Rgb) -> Paint<'static> {
 
 impl Canvas {
     pub fn new(width: u32, height: u32, logical_width: i32, logical_height: i32) -> Option<Self> {
-        Self::with_background(width, height, logical_width, logical_height, PAPER)
+        let palette = theme::current();
+        let mut canvas = Self::with_background(
+            width, height, logical_width, logical_height, palette.paper,
+        )?;
+        canvas.palette = palette;
+        Some(canvas)
     }
 
     pub fn with_background(
@@ -70,6 +78,7 @@ impl Canvas {
         let mut image = Pixmap::new(width, height)?;
         image.fill(rgb(background));
         Some(Self {
+            palette: LIGHT,
             image,
             sx,
             sy,

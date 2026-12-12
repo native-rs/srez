@@ -2,7 +2,7 @@ name: Проверка Среза на Windows
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'fix/**', 'candidate/**']
     paths:
       - "srez/**"
       - "srez-ui/**"
@@ -29,6 +29,7 @@ jobs:
         run: |
           $msi = Join-Path $env:RUNNER_TEMP 'srez-fixture.msi'
           Invoke-WebRequest -Uri 'https://github.com/svlktv/srez/releases/download/v0.1.11/Srez-0.1.11-x64.msi' -OutFile $msi
+          if ((Get-FileHash $msi).Hash -ne '03dbfb7a8587b0ffb1c9e1eed4c46824b6b6f494a88a0baa2ead9790ec4d2ecc') { throw 'Unexpected MSI fixture' }
           $exe = (Resolve-Path 'srez/target/release/srez.exe').Path
           $screenshots = Join-Path $env:RUNNER_TEMP 'srez-windows-preview'
           powershell.exe -STA -NoProfile -File scripts/test-desktop.ps1 -Package $msi -Replacement $exe -Screenshots $screenshots
@@ -53,21 +54,27 @@ jobs:
       - name: Проверить состояния в четырёх масштабах
         run: |
           set -euo pipefail
-          for scale in 100 125 150 200; do
-            export SREZ_PREVIEW_SCALE="$scale"
-            mkdir -p "previews/$scale"
-            for tab in capture video windows; do
-              srez/target/debug/srez --settings-preview "previews/$scale/settings-$tab.png" "$tab"
-            done
-            for state in options update installing done failed; do
-              srez-setup/target/debug/srez-setup --preview "previews/$scale/setup-$state.png" "$state"
+          for theme in light dark; do
+            export SREZ_PREVIEW_THEME="$theme"
+            for scale in 100 125 150 200; do
+              export SREZ_PREVIEW_SCALE="$scale"
+              mkdir -p "previews/$theme/$scale"
+              for tab in capture video windows; do
+                srez/target/debug/srez --settings-preview "previews/$theme/$scale/settings-$tab.png" "$tab"
+              done
+              for state in options update installing done failed; do
+                srez-setup/target/debug/srez-setup --preview "previews/$theme/$scale/setup-$state.png" "$state"
+              done
             done
           done
           python3 - <<'PY'
           import pathlib, struct
-          files = sorted(pathlib.Path("previews").glob("*/*.png"))
-          assert len(files) == 32
+          files = sorted(pathlib.Path("previews").glob("*/*/*.png"))
+          assert len(files) == 64
           for path in files:
+              if path.parent.parent.name == "dark":
+                  light = path.parents[2] / "light" / path.parent.name / path.name
+                  assert light.read_bytes() != path.read_bytes(), path
               scale = int(path.parent.name)
               size = (672, 485) if path.name.startswith("settings-") else (518, 404)
               assert struct.unpack(">II", path.read_bytes()[16:24]) == tuple(n*scale//100 for n in size), path

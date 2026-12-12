@@ -1,7 +1,5 @@
 use crate::config::{Config, Hotkey, Mode};
-use srez_ui::{
-    ACCENT, Align, Area, Canvas, FIELD, INK, MUTED, PAPER, RULE, TINT, WASH, WHITE, Weight,
-};
+use srez_ui::{Align, Area, Canvas, Weight};
 use std::sync::OnceLock;
 use tiny_skia::Pixmap;
 
@@ -230,6 +228,7 @@ fn binding(key: Option<Hotkey>, listen: bool) -> String {
 
 pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
     let mut surface = Canvas::new(w, h, WIDTH, HEIGHT)?;
+    let colors = surface.palette;
     let hovered = |control| view.hover == Some(control);
     static ART: OnceLock<Pixmap> = OnceLock::new();
     let art = ART.get_or_init(|| {
@@ -242,30 +241,30 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         "Настройки Среза",
         20.,
         Weight::Demi,
-        INK,
+        colors.ink,
     );
     if hovered(Control::Close) {
-        surface.rounded(CLOSE, 6., WASH, None);
+        surface.rounded(CLOSE, 6., colors.wash, None);
     }
-    surface.line(&[(625., 24.), (636., 35.)], MUTED, 1.4);
-    surface.line(&[(636., 24.), (625., 35.)], MUTED, 1.4);
+    surface.line(&[(625., 24.), (636., 35.)], colors.muted, 1.4);
+    surface.line(&[(636., 24.), (625., 35.)], colors.muted, 1.4);
 
-    surface.line(&[(28., 106.), (644., 106.)], RULE, 1.);
+    surface.line(&[(28., 106.), (644., 106.)], colors.rule, 1.);
     for &(section, title, area) in SECTIONS {
         let active = section == view.section;
         if hovered(Control::Tab(section)) && !active {
-            surface.rounded(Area(area.0, area.1, area.2, 33), 6., WASH, None);
+            surface.rounded(Area(area.0, area.1, area.2, 33), 6., colors.wash, None);
         }
         surface.text(
             Area(area.0, area.1, area.2, 33),
             title,
             13.,
             Weight::Demi,
-            if active { ACCENT } else { MUTED },
+            if active { colors.accent } else { colors.muted },
             Align::Center,
         );
         if active {
-            surface.rounded(Area(area.0, 104, area.2, 3), 1.5, ACCENT, None);
+            surface.rounded(Area(area.0, 104, area.2, 3), 1.5, colors.accent, None);
         }
     }
 
@@ -280,7 +279,7 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
                     "Начальный режим",
                     14.,
                     Weight::Medium,
-                    INK,
+                    colors.ink,
                 );
                 for (i, &mode) in MODES.iter().enumerate() {
                     choice(
@@ -299,7 +298,7 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
                     "Частота кадров",
                     14.,
                     Weight::Medium,
-                    INK,
+                    colors.ink,
                 );
                 for (i, &fps) in RATES.iter().enumerate() {
                     choice(
@@ -316,7 +315,7 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         let Setting::Control(control) = setting else {
             surface.line(
                 &[(x as f32, (y + h) as f32), ((x + w) as f32, (y + h) as f32)],
-                RULE,
+                colors.rule,
                 1.,
             );
             continue;
@@ -324,11 +323,11 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         let (heading, detail, value) = control.content(view);
         let over = hovered(control);
         if over {
-            surface.rounded(area, 6., FIELD, None);
+            surface.rounded(area, 6., colors.field, None);
         }
         surface.line(
             &[(x as f32, (y + h) as f32), ((x + w) as f32, (y + h) as f32)],
-            RULE,
+            colors.rule,
             1.,
         );
         if let Some(detail) = detail {
@@ -338,7 +337,7 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
                 heading,
                 14.,
                 Weight::Medium,
-                INK,
+                colors.ink,
             );
             let detail = surface.shorten_path(detail, 423., 12.);
             text(
@@ -347,7 +346,7 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
                 &detail,
                 12.,
                 Weight::Regular,
-                MUTED,
+                colors.muted,
             );
         } else {
             text(
@@ -356,7 +355,7 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
                 heading,
                 14.,
                 Weight::Medium,
-                INK,
+                colors.ink,
             );
         }
         match value {
@@ -376,28 +375,28 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
                 surface.rounded(
                     Area(left, y + 14, 44, 22),
                     11.,
-                    if active { ACCENT } else if over { WASH } else { PAPER },
-                    (!active).then_some(MUTED),
+                    if active { colors.accent } else if over { colors.wash } else { colors.paper },
+                    (!active).then_some(colors.muted),
                 );
                 surface.rounded(
                     Area(left + if active { 25 } else { 3 }, y + 17, 16, 16),
                     8.,
-                    if active { WHITE } else { MUTED },
+                    if active { colors.white } else { colors.muted },
                     None,
                 );
             }
         }
     }
 
-    surface.rounded(Area(0, 400, WIDTH, 85), 0., FIELD, None);
-    surface.line(&[(0., 400.), (672., 400.)], RULE, 1.);
+    surface.rounded(Area(0, 400, WIDTH, 85), 0., colors.field, None);
+    surface.line(&[(0., 400.), (672., 400.)], colors.rule, 1.);
     text(
         &mut surface,
         Area(28, 410, 388, 34),
         &format!("Срез {} · native.", view.version),
         12.,
         Weight::Medium,
-        MUTED,
+        colors.muted,
     );
     button(
         &mut surface,
@@ -407,7 +406,7 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         false,
     );
     if !view.status.is_empty() {
-        surface.paragraph(Area(28, 447, 615, 36), view.status, 12., MUTED);
+        surface.paragraph(Area(28, 447, 615, 36), view.status, 12., colors.muted);
     }
     Some(surface.finish())
 }
@@ -424,12 +423,13 @@ fn text(
 }
 
 fn choice(surface: &mut Canvas, area: Area, label: &str, active: bool, hover: bool) {
+    let colors = surface.palette;
     if active || hover {
         surface.rounded(
             area,
             6.,
-            if active { TINT } else { WASH },
-            active.then_some(ACCENT),
+            if active { colors.tint } else { colors.wash },
+            active.then_some(colors.accent),
         );
     }
     surface.text(
@@ -437,30 +437,31 @@ fn choice(surface: &mut Canvas, area: Area, label: &str, active: bool, hover: bo
         label,
         12.,
         if active { Weight::Demi } else { Weight::Medium },
-        INK,
+        colors.ink,
         Align::Center,
     );
 }
 
 fn button(surface: &mut Canvas, area: Area, label: &str, over: bool, active: bool) {
+    let colors = surface.palette;
     surface.rounded(
         area,
         6.,
         if active {
-            TINT
+            colors.tint
         } else if over {
-            WASH
+            colors.wash
         } else {
-            PAPER
+            colors.paper
         },
-        Some(if active || over { ACCENT } else { RULE }),
+        Some(if active || over { colors.accent } else { colors.rule }),
     );
     surface.text(
         area,
         label,
         13.,
         Weight::Medium,
-        if active || over { ACCENT } else { INK },
+        if active || over { colors.accent } else { colors.ink },
         Align::Center,
     );
 }
