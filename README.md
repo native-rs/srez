@@ -5,9 +5,9 @@
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="media/logo-dark.svg"><img src="media/logo-light.svg" width="24" height="24" alt=""></picture> Сними нужное, отметь важное и сразу вставь результат в чат.
 
-**[Скачать для Windows x64](https://github.com/native-rs/srez/releases/download/v0.1.12/SrezSetup-0.1.12-x64.exe)** · [Снимки интерфейса](#интерфейс-native) · [Каталог native.](https://github.com/native-rs#компоненты)
+**[Скачать Срез 0.1.16 Preview для Windows 11 x64](https://github.com/native-rs/srez/releases/download/v0.1.16/Srez-Preview-Setup-0.1.16-x64.exe)** · [SHA-256](https://github.com/native-rs/srez/releases/download/v0.1.16/Srez-Preview-Setup-0.1.16-x64.exe.sha256) · [Все выпуски](https://github.com/native-rs/srez/releases) · [Снимки интерфейса](#интерфейс-native) · [Каталог native.](https://github.com/native-rs#компоненты)
 
-Сборка 0.1.12 доступна участникам репозитория. Встроенная проверка обращается к [публичным выпускам](https://github.com/svlktv/srez/releases). Для обновления закрытой сборки открой [выпуски native-rs](https://github.com/native-rs/srez/releases).
+Предыдущий [стабильный выпуск 0.1.12](https://github.com/native-rs/srez/releases/tag/v0.1.12) доступен отдельно.
 
 В Preview 0.1.16 настройки разделены на «Захват», «Запись» и «Windows». Используй Ctrl+Tab и Ctrl+Shift+Tab для перехода между ними. Ссылка «История Clip» появляется при доступном Clip. Панели захвата, закрепления и экспорта учитывают тему Core.
 
@@ -25,7 +25,7 @@
 
 ## Интерфейс native.
 
-В [тестовой сборке 0.1.13](https://github.com/native-rs/srez/actions/runs/48963038222/artifacts/16611888518) настройки и мастер установки следуют теме Windows. Архив `srez-setup-windows-x64` содержит EXE, MSI и SHA-256. В [установщике 0.1.12](https://github.com/native-rs/srez/releases/tag/v0.1.12) ещё используется прежняя палитра.
+В Preview 0.1.16 можно выбрать системную, светлую или тёмную тему через Hub.
 
 Захват запускается из трея или горячей клавишей. Выбери область, чтобы скопировать снимок, открыть разметку или начать запись.
 
