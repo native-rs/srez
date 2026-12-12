@@ -100,6 +100,10 @@ public static class SrezDesktop
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
     private static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, UIntPtr w, string value,
         uint flags, uint timeout, out UIntPtr result);
+    public static bool PressEnter(IntPtr window)
+    {
+        return PostMessage(window, 0x0100, new UIntPtr(13u), IntPtr.Zero);
+    }
     public static void NotifyTheme(IntPtr window)
     {
         UIntPtr result;
@@ -249,7 +253,7 @@ function Test-SetupWindow {
         Wait-Until 'setup opens' { $wizard.Refresh(); $wizard.MainWindowHandle -ne [IntPtr]::Zero }
         $window = $wizard.MainWindowHandle
         Test-WindowTheme $window 'setup'
-        if (![SrezDesktop]::PostMessage($window, 256, [UIntPtr]13, [IntPtr]::Zero)) { throw 'Enter failed' }
+        if (![SrezDesktop]::PressEnter($window)) { throw 'Enter failed' }
         Wait-Until 'setup places application' { Test-Path -LiteralPath $exe } 60
         Wait-Until 'install record appears' { Test-Path 'HKCU:\Software\Srez\Install' } 30
         Start-Sleep -Seconds 3
