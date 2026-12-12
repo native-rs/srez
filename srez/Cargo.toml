@@ -26,3 +26,6 @@ windows-sys = { version = "0.61", features = [
 lto = "thin"
 strip = true
 codegen-units = 1
+
+[features]
+hub-preview = []
