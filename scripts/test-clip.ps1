@@ -1,0 +1,432 @@
+param(
+    [Parameter(Mandatory = $true)][string]$Package,
+    [string]$Replacement,
+    [string]$Screenshots,
+    [string]$Setup
+)
+$ErrorActionPreference = 'Stop'
+
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -ReferencedAssemblies System.Windows.Forms.dll, System.Drawing.dll -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+
+public sealed class SrezFixture : Form
+{
+    volatile int clicks;
+    int offset;
+    int motion;
+    System.Windows.Forms.Timer animation;
+    public int Clicks { get { return clicks; } }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        clicks++;
+        Invalidate();
+        base.OnMouseDown(e);
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        offset = Math.Max(0, Math.Min(770, offset - e.Delta * 3 / 4));
+        Invalidate();
+        base.OnMouseWheel(e);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.Clear(clicks % 2 == 0 ? Color.WhiteSmoke : Color.Lavender);
+        for (int i = 0; i < 72; i++)
+        {
+            int y = i * 27 - offset;
+            if (y < -28 || y >= ClientSize.Height) continue;
+            e.Graphics.DrawLine(Pens.Silver, 0, y + 24, ClientSize.Width, y + 24);
+            e.Graphics.DrawString("Order " + (i * 19343 + 701), Font, Brushes.Black, 150, y + 4);
+            e.Graphics.DrawString("Total " + (i * i * 167 + 977), Font, Brushes.Black, 320, y + 4);
+            e.Graphics.DrawString("Reference " + (i * 819 + 1171), Font, Brushes.Black, 463, y + 4);
+        }
+        if (animation != null && animation.Enabled)
+            e.Graphics.FillRectangle(Brushes.Teal, 218 + motion * 9, 270, 27, 21);
+    }
+
+    public void Animate(bool enabled)
+    {
+        BeginInvoke((Action)(() =>
+        {
+            if (animation == null)
+            {
+                animation = new System.Windows.Forms.Timer { Interval = 70 };
+                animation.Tick += (s, e) => { motion = (motion + 1) % 18; Invalidate(); };
+            }
+            animation.Enabled = enabled;
+            Invalidate();
+        }));
+    }
+
+    public static SrezFixture Run()
+    {
+        var ready = new ManualResetEvent(false);
+        var fixture = new SrezFixture();
+        var thread = new Thread(() =>
+        {
+            fixture.StartPosition = FormStartPosition.Manual;
+            fixture.Bounds = Screen.PrimaryScreen.Bounds;
+            fixture.FormBorderStyle = FormBorderStyle.None;
+            fixture.DoubleBuffered = true;
+            fixture.Shown += (s, e) => { fixture.Activate(); ready.Set(); };
+            Application.Run(fixture);
+        });
+        thread.IsBackground = true;
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        if (!ready.WaitOne(5000)) throw new InvalidOperationException("Fixture window did not appear.");
+        return fixture;
+    }
+}
+
+public static class SrezDesktop
+{
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr desktop);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string name);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out R rect);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    private static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, UIntPtr w, string value,
+        uint flags, uint timeout, out UIntPtr result);
+    public static bool PressEnter(IntPtr window)
+    {
+        return PostMessage(window, 0x0100, new UIntPtr(13u), IntPtr.Zero);
+    }
+    public static void NotifyTheme(IntPtr window)
+    {
+        UIntPtr result;
+        if (SendMessageTimeoutW(window, 0x001A, UIntPtr.Zero, "ImmersiveColorSet", 2, 5000, out result) == IntPtr.Zero)
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    }
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, UIntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr owner);
+    [DllImport("user32.dll")] static extern bool CloseClipboard();
+    [DllImport("user32.dll")] static extern IntPtr GetClipboardData(uint format);
+    [DllImport("kernel32.dll")] static extern IntPtr GlobalLock(IntPtr data);
+    [DllImport("kernel32.dll")] static extern bool GlobalUnlock(IntPtr data);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr context);
+    [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dest, int dx, int dy, int width, int height, IntPtr source, int sx, int sy, uint operation);
+    [StructLayout(LayoutKind.Sequential)] struct R { public int Left, Top, Right, Bottom; }
+    public static Rectangle Bounds(IntPtr window)
+    {
+        R rect;
+        if (!GetWindowRect(window, out rect)) return Rectangle.Empty;
+        return Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+    }
+    public static IntPtr Window(string id)
+    {
+        string prefix = "\u0421\u0440\u0435\u0437 \u00b7 ";
+        string title;
+        switch (id)
+        {
+            case "overlay": title = prefix + "\u0417\u0430\u0445\u0432\u0430\u0442"; break;
+            case "settings": title = prefix + "\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438"; break;
+            case "recorder": title = prefix + "\u0417\u0430\u043f\u0438\u0441\u044c"; break;
+            case "preview": title = prefix + "\u0412\u0438\u0434\u0435\u043e"; break;
+            case "pin": title = prefix + "\u0417\u0430\u043a\u0440\u0435\u043f\u043b\u0451\u043d\u043d\u044b\u0439 \u0441\u043d\u0438\u043c\u043e\u043a"; break;
+            default: title = "SrezService"; break;
+        }
+        return FindWindow("SrezWindow", title);
+    }
+    public static void Click(int x, int y)
+    {
+        SetCursorPos(x, y);
+        Thread.Sleep(45);
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(40);
+        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+    }
+    public static void Drag(int left, int top, int right, int bottom)
+    {
+        SetCursorPos(left, top);
+        Thread.Sleep(45);
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        Thread.Sleep(45);
+        SetCursorPos(right, bottom);
+        Thread.Sleep(80);
+        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+    }
+    public static int[] Image()
+    {
+        if (!OpenClipboard(IntPtr.Zero)) return null;
+        try
+        {
+            IntPtr data = GetClipboardData(8);
+            if (data == IntPtr.Zero) return null;
+            IntPtr info = GlobalLock(data);
+            if (info == IntPtr.Zero) return null;
+            try
+            {
+                int w = Marshal.ReadInt32(info, 4), h = Math.Abs(Marshal.ReadInt32(info, 8));
+                int hash = 17;
+                for (int i = 0; i < w * h; i++) hash = unchecked(hash * 31 + Marshal.ReadInt32(info, 40 + i * 4));
+                return new[] {w, h, hash};
+            }
+            finally { GlobalUnlock(data); }
+        }
+        finally { CloseClipboard(); }
+    }
+    public static void Save(Rectangle area, string path)
+    {
+        using (var bmp = new Bitmap(area.Width, area.Height))
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.CopyFromScreen(area.Location, Point.Empty, area.Size, CopyPixelOperation.SourceCopy);
+            bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        }
+    }
+    public static Color Pixel(int x, int y)
+    {
+        using (var bmp = new Bitmap(1, 1))
+        using (var g = Graphics.FromImage(bmp))
+        {
+            IntPtr source = GetDC(IntPtr.Zero), dest = g.GetHdc();
+            try { BitBlt(dest, 0, 0, 1, 1, source, x, y, 0x40cc0020); }
+            finally { g.ReleaseHdc(dest); ReleaseDC(IntPtr.Zero, source); }
+            return bmp.GetPixel(0, 0);
+        }
+    }
+}
+'@
+
+function Wait-Until($description, [scriptblock]$condition, $timeout = 15) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        if (& $condition) { return }
+        Start-Sleep -Milliseconds 100
+    } while ($clock.Elapsed.TotalSeconds -lt $timeout)
+    throw "Desktop check failed: $description"
+}
+function Get-Window($name) { [SrezDesktop]::Window($name) }
+function Visible($name) { [SrezDesktop]::IsWindowVisible((Get-Window $name)) }
+function Message($window, $code) {
+    if (![SrezDesktop]::PostMessage($window, $code, [UIntPtr]::Zero, [IntPtr]::Zero)) {
+        throw "Cannot post message $code to $window"
+    }
+}
+function Test-WindowTheme([IntPtr]$Handle, [string]$Name) {
+    if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { return }
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    $property = 'AppsUseLightTheme'
+    $old = Get-ItemPropertyValue $key $property -ErrorAction SilentlyContinue
+    if (!(Test-Path $key)) { New-Item $key -Force | Out-Null }
+    $box = [SrezDesktop]::Bounds($Handle)
+    try {
+        foreach ($mode in @(0,1)) {
+            New-ItemProperty $key -Name $property -Value $mode -PropertyType DWord -Force | Out-Null
+            [SrezDesktop]::NotifyTheme($Handle)
+            $value = if ($mode) { 255 } else { 28 }
+            $theme = if ($mode) { 'light' } else { 'dark' }
+            Wait-Until "$Name switches to $theme" {
+                $c = [SrezDesktop]::Pixel($box.X + 11, $box.Y + 70)
+                ($c.R -eq $value) -and ($c.G -eq $value) -and ($c.B -eq $value)
+            }
+            Save-View "$Name-$theme" $box
+        }
+        Write-Host "$Name changed to dark and light without a restart."
+    } finally {
+        if ($null -eq $old) { Remove-ItemProperty $key $property -ErrorAction SilentlyContinue }
+        else { New-ItemProperty $key -Name $property -Value $old -PropertyType DWord -Force | Out-Null }
+        [SrezDesktop]::NotifyTheme($Handle)
+    }
+}
+function Test-SetupWindow {
+    if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Requires isolated hosted Windows.' }
+    $exe = Join-Path $env:LOCALAPPDATA 'Programs\Srez\Srez.exe'
+    if (Test-Path -LiteralPath $exe) { throw 'Expected a clean machine' }
+    $wizard = Start-Process $Setup -PassThru
+    try {
+        Wait-Until 'setup opens' { $wizard.Refresh(); $wizard.MainWindowHandle -ne [IntPtr]::Zero }
+        $window = $wizard.MainWindowHandle
+        Test-WindowTheme $window 'setup'
+        if (![SrezDesktop]::PressEnter($window)) { throw 'Enter failed' }
+        Wait-Until 'setup places application' { Test-Path -LiteralPath $exe } 60
+        Wait-Until 'install record appears' { Test-Path 'HKCU:\Software\Srez\Install' } 30
+        Start-Sleep -Seconds 3
+        Save-View 'setup-complete' ([SrezDesktop]::Bounds($window))
+        Wait-Until 'setup closes after installation' {
+            if (!$wizard.HasExited) { [void]$wizard.CloseMainWindow() }
+            $wizard.HasExited
+        }
+        if ($wizard.ExitCode -ne 0) { throw 'Setup failed' }
+        if ((Get-FileHash $exe).Hash -ne (Get-FileHash $binary.FullName).Hash) { throw 'Embedded MSI mismatch' }
+        $version = (Get-Content 'release-version' -Raw).Trim()
+        $heading = Get-Content (Join-Path (Split-Path $exe) 'Readme.txt') -First 1
+        if (!$heading.Contains(" $version ")) { throw 'Installed help has the wrong version' }
+        $remove = Start-Process msiexec.exe -ArgumentList "/x `"$Package`" /qn /norestart" -PassThru -Wait
+        if ($remove.ExitCode -notin 0,3010 -or (Test-Path $exe)) { throw 'Removal failed' }
+        Write-Host 'EXE wizard installation, binary check and removal passed.'
+    } finally {
+        if (!$wizard.HasExited) { [void]$wizard.CloseMainWindow() }
+        $wizard.Dispose()
+    }
+}
+function Start-Capture {
+    [void][SrezDesktop]::SetCursorPos($sx + 100, $sy + 180)
+    Message $service 32779
+    Wait-Until 'capture overlay opens' { Visible 'overlay' }
+}
+function Select-Mode($buttonX, $toolbarWidth = 544, $toolbarY = 38) {
+    $left = [int][Math]::Floor(($screen.Width - $toolbarWidth) / 2)
+    [SrezDesktop]::Click($sx + $left + $buttonX, $sy + $toolbarY)
+    Start-Sleep -Milliseconds 200
+}
+function Select-Area { [SrezDesktop]::Drag($left, $top, $right, $bottom) }
+function Save-View($name, [Drawing.Rectangle]$bounds) {
+    if (!$Screenshots) { return }
+    Start-Sleep -Milliseconds 140
+    [SrezDesktop]::Save($bounds, (Join-Path $Screenshots "$name.png"))
+}
+function Get-Image([uint32]$since) {
+    Wait-Until 'clipboard updates with an image' {
+        ([SrezDesktop]::GetClipboardSequenceNumber() -ne $since) -and $null -ne [SrezDesktop]::Image()
+    }
+    [SrezDesktop]::Image()
+}
+function Recorder-Visible { Visible 'recorder' }
+function Readable-Length($file) {
+    try {
+        $stream = [IO.File]::Open($file, 'Open', 'Read', 'ReadWrite')
+        try { $stream.Length } finally { $stream.Dispose() }
+    } catch [IO.IOException] {
+        0
+    }
+}
+
+[void][SrezDesktop]::SetProcessDPIAware()
+$inputDesktop = [SrezDesktop]::OpenInputDesktop(0, $false, 0x101)
+if ($inputDesktop -eq [IntPtr]::Zero) {
+    if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') { throw 'Hosted runner has no interactive desktop' }
+    Write-Host 'Desktop smoke skipped: no interactive input desktop.'
+    exit 0
+}
+[void][SrezDesktop]::CloseDesktop($inputDesktop)
+$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+$sx = $screen.X
+$sy = $screen.Y
+if ($screen.Width -lt 800 -or $screen.Height -lt 640 -or ![SrezDesktop]::SetCursorPos($sx + 5, $sy + 5)) {
+    if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') { throw 'Hosted runner has no interactive desktop' }
+    Write-Host 'Desktop smoke skipped: no usable 800x640 desktop.'
+    exit 0
+}
+if ($Screenshots) { New-Item -ItemType Directory -Force $Screenshots | Out-Null }
+$left = $sx + 120
+$top = $sy + 188
+$right = $sx + 664
+$bottom = $sy + 424
+
+$root = Join-Path $env:TEMP ('srez-desktop-' + [guid]::NewGuid())
+New-Item -ItemType Directory $root | Out-Null
+$local = $env:LOCALAPPDATA
+$app = $null
+try {
+    $msiArguments = "/a `"$Package`" /qn TARGETDIR=`"$root`" /l*v `"$root\extract.log`""
+    $extract = Start-Process msiexec.exe -ArgumentList $msiArguments -Wait -PassThru
+    if ($extract.ExitCode -notin 0, 3010) { throw "Extracting MSI failed: $($extract.ExitCode)" }
+    $binary = Get-ChildItem $root -Recurse -Filter 'Srez.exe' | Select-Object -First 1
+    if (!$binary) { throw 'Srez.exe is missing from package.' }
+    if ($Setup) { Test-SetupWindow }
+    if ($Replacement) {
+        Copy-Item -LiteralPath (Resolve-Path -LiteralPath $Replacement) -Destination $binary.FullName -Force
+    }
+    $env:LOCALAPPDATA = Join-Path $root 'profile'
+    $profileDir = Join-Path $env:LOCALAPPDATA 'Srez'
+    $videos = Join-Path $root 'recordings'
+    New-Item -ItemType Directory $profileDir, $videos | Out-Null
+    @{
+        default_mode = 'Shot'; remember_mode = $false; take_snipping_shortcut = $false
+        fps = 30; cursor = $false; mic = $false; sound = $false; folder = $videos
+    } | ConvertTo-Json | Set-Content -Encoding ASCII (Join-Path $profileDir 'settings.json')
+    $fixture = [SrezFixture]::Run()
+    $app = Start-Process $binary.FullName -PassThru
+    Wait-Until 'Srez service window exists' { (Get-Window 'service') -ne [IntPtr]::Zero }
+    $service = Get-Window 'service'
+    Message $service 32780
+    Wait-Until 'settings opens' { Visible 'settings' }
+    $settings = [SrezDesktop]::Bounds((Get-Window 'settings'))
+    $settingsScale = $settings.Width / 672.0
+    Save-View 'settings-capture' $settings
+    [SrezDesktop]::Click($settings.X + 515 * $settingsScale, $settings.Y + 250 * $settingsScale)
+    Wait-Until 'video mode is selected directly' {
+        (Get-Content (Join-Path $profileDir 'settings.json') -Raw | ConvertFrom-Json).default_mode -eq 'Video'
+    }
+    [SrezDesktop]::Click($settings.X + 348 * $settingsScale, $settings.Y + 250 * $settingsScale)
+    Wait-Until 'screenshot mode is selected directly' {
+        (Get-Content (Join-Path $profileDir 'settings.json') -Raw | ConvertFrom-Json).default_mode -eq 'Shot'
+    }
+    [SrezDesktop]::Click($settings.X + 176 * $settingsScale, $settings.Y + 82 * $settingsScale)
+    Save-View 'settings-video' $settings
+    Test-WindowTheme (Get-Window 'settings') 'settings-video'
+    [SrezDesktop]::Click($settings.X + 554 * $settingsScale, $settings.Y + 304 * $settingsScale)
+    Wait-Until 'system sound control on the recording tab persists' {
+        $settingsFile = Join-Path $profileDir 'settings.json'
+        (Get-Content $settingsFile -Raw | ConvertFrom-Json).sound -eq $true
+    }
+    [SrezDesktop]::Click($settings.X + 554 * $settingsScale, $settings.Y + 304 * $settingsScale)
+    Wait-Until 'system sound setting switches back' {
+        (Get-Content (Join-Path $profileDir 'settings.json') -Raw | ConvertFrom-Json).sound -eq $false
+    }
+    [SrezDesktop]::Click($settings.X + 277 * $settingsScale, $settings.Y + 82 * $settingsScale)
+    Save-View 'settings-windows' $settings
+    Message (Get-Window 'settings') 16
+    Wait-Until 'settings closes' { !(Visible 'settings') }
+
+
+    $clip = "$pwd\fixture-clip\target\debug\Buffer.exe"
+    $reg = Start-Process $clip -ArgumentList '--native-register' -Wait -PassThru
+    if ($reg.ExitCode) { throw 'Clip registration' }
+    $listener = Start-Process $clip -ArgumentList '--background' -PassThru
+    Start-Sleep 5
+    if ($listener.HasExited) {throw 'Clip is not running'}
+    $history = Join-Path $env:LOCALAPPDATA 'Buffer\history.dat'
+    $before = [SrezDesktop]::GetClipboardSequenceNumber()
+    $trigger = Start-Process $binary.FullName -ArgumentList '--native-capture' -Wait -PassThru
+    Wait-Until 'SDK command opens capture' { Visible 'overlay' }
+    Select-Area
+    $shot = Get-Image $before
+    Wait-Until 'Clip persists the shot' { Test-Path $history }
+    Start-Sleep 2
+    $hash=(Get-FileHash $history).Hash
+    $pause=Start-Process $clip -ArgumentList '--native-pause' -Wait -PassThru
+    Start-Sleep 1
+    $before = [SrezDesktop]::GetClipboardSequenceNumber()
+    Start-Capture
+    [SrezDesktop]::Drag($left,$top,($right-24),($bottom-24))
+    $skip=Get-Image $before
+    Start-Sleep 2
+    if ((Get-FileHash $history).Hash -ne $hash){throw 'Clip recorded while paused'}
+    Start-Process $clip -ArgumentList '--exit' -Wait
+    if (!$listener.WaitForExit(6000)) {throw 'Clip did not stop'}
+    Copy-Item $history "$pwd\sample.dat"
+    "$($shot[0]) $($shot[1])" | Set-Content -Encoding ASCII "$pwd\sample.size"
+    Write-Host "Srez to Clip: captured, paused and preserved encrypted history"
+} catch {
+    if ($profileDir) {
+        $cache = Join-Path $profileDir 'MediaCache'
+        if (Test-Path $cache) {
+            Get-ChildItem $cache -Recurse | Select-Object Name, Length | Out-String | Write-Host
+            Get-ChildItem $cache -Filter '*.log' | ForEach-Object {
+                Get-Content $_.FullName -Tail 10 | Write-Host
+            }
+        }
+    }
+    throw
+} finally {
+    if ($listener -and !$listener.HasExited) { Stop-Process -Id $listener.Id -Force }
+    if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force }
+    $env:LOCALAPPDATA = $local
+}

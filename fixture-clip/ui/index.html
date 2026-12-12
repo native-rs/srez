@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Clip</title>
+<style>@font-face{font-family:Inter;src:url(data:font/ttf;base64,__FONT__) format('truetype');font-weight:100 900;font-display:swap;} __STYLE__</style>
+</head>
+<body>
+<main class="panel" aria-labelledby="heading">
+  <header class="titlebar" id="titlebar">
+    <img alt="" class="mark" src="data:image/png;base64,__ICON__">
+    <h1 id="heading">Clip <span>История буфера</span></h1>
+    <div class="title-actions">
+      <button id="options" class="icon options" aria-label="Настройки буфера" aria-haspopup="menu" aria-expanded="false" aria-controls="settingsMenu"><i aria-hidden="true"></i></button>
+      <button id="close" class="icon close" aria-label="Закрыть"><i aria-hidden="true"></i></button>
+      <div id="settingsMenu" class="popover" role="menu" aria-label="Настройки буфера" hidden>
+        <button type="button" role="menuitemcheckbox" aria-checked="false" data-setting="win_v">Открывать по Win+V<span class="switch" aria-hidden="true"></span></button>
+        <button type="button" role="menuitemcheckbox" aria-checked="false" data-setting="startup">Запускать вместе с Windows<span class="switch" aria-hidden="true"></span></button>
+        <button type="button" role="menuitemcheckbox" aria-checked="false" data-setting="pause">Приостановить запись<span class="switch" aria-hidden="true"></span></button>
+        <div class="menu-divider" role="separator"></div>
+        <button type="button" role="menuitem" data-setting="clear">Очистить историю…</button>
+        <button type="button" role="menuitem" id="updateOption"><span>Проверить обновления</span><small></small></button>
+        <button type="button" role="menuitem" data-setting="exit">Выход</button>
+      </div>
+    </div>
+  </header>
+  <div class="tools">
+    <label class="search">
+      <span class="lens" aria-hidden="true"></span>
+      <input id="query" type="search" autocomplete="off" spellcheck="false" aria-label="Поиск по истории" placeholder="Поиск по истории">
+    </label>
+    <div class="filter">
+      <button id="filter" aria-label="Тип записи" aria-expanded="false" aria-haspopup="menu"><span id="filterLabel">Все записи</span><i class="chevron" aria-hidden="true"></i></button>
+      <div id="types" class="popover" role="menu" aria-label="Типы записей" hidden></div>
+    </div>
+  </div>
+  <div class="history">
+    <div id="viewport" class="viewport" aria-label="История буфера">
+      <div id="entries" class="entries"></div>
+      <div id="empty" class="empty" hidden><strong id="emptyTitle"></strong><p id="emptyHint"></p></div>
+    </div>
+    <div id="rail" class="rail" aria-hidden="true" hidden><i id="thumb"></i></div>
+  </div>
+  <footer>
+    <span id="hint"><kbd>Enter</kbd> скопировать</span>
+    <button id="updateBadge" type="button" hidden aria-live="polite"></button>
+    <span id="count"></span>
+  </footer>
+</main>
+<dialog id="clearDialog" aria-labelledby="clearTitle" aria-describedby="clearHint">
+  <h2 id="clearTitle">Очистить историю?</h2>
+  <p id="clearHint">Закреплённые записи останутся.</p>
+  <form method="dialog">
+    <button value="cancel" autofocus>Отмена</button>
+    <button value="clear">Очистить</button>
+  </form>
+</dialog>
+<script>__SCRIPT__</script>
+</body>
+</html>
