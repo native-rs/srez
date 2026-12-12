@@ -6,6 +6,8 @@ pub type Rgb = (u8, u8, u8);
 mod palette;
 mod theme;
 pub use theme::refresh_theme;
+#[cfg(windows)]
+pub use theme::set_dark_mode;
 pub use palette::*;
 
 #[derive(Clone, Copy)]

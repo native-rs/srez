@@ -675,6 +675,15 @@ unsafe fn make_icon(resource: usize) -> HICON {
     }
 }
 
+fn refresh_core_theme() {
+    use native_contracts::core::{self, Theme};
+    match core::preferences("native.srez").theme {
+        Theme::System => srez_ui::refresh_theme(),
+        Theme::Light => srez_ui::set_dark_mode(false),
+        Theme::Dark => srez_ui::set_dark_mode(true),
+    }
+}
+
 fn startup_registered() -> bool {
     let subkey = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
     let name = wide("Srez");
@@ -969,7 +978,7 @@ impl App {
                 Some(0)
             }
             WM_SETTINGCHANGE | WM_THEMECHANGED if hwnd == self.settings => {
-                srez_ui::refresh_theme();
+                refresh_core_theme();
                 invalidate(hwnd);
                 Some(0)
             }
@@ -1260,7 +1269,7 @@ impl App {
     }
 
     fn show_settings(&mut self) {
-        srez_ui::refresh_theme();
+        refresh_core_theme();
         self.snipping_status = crate::snipping::status();
         let (monitor, _, work) = monitor(cursor());
         use crate::settings::{HEIGHT, WIDTH};
@@ -1279,6 +1288,7 @@ impl App {
     }
 
     fn show_capture(&mut self) {
+        refresh_core_theme();
         if self.scroll.is_some() {
             self.finish_scroll("Снимок скопирован.");
             return;
