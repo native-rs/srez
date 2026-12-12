@@ -1252,11 +1252,10 @@ impl App {
                     8 | 9 => {
                         std::thread::spawn(move || {
                             if let Ok(c) = native_contracts::runtime::Catalog::current() {
-                                let _ = c.launch(if action == 8 {
-                                    "native.clip"
-                                } else {
-                                    "native.hub"
-                                });
+                                let target = if action == 8 { "native.clip" } else { "native.hub" };
+                                if let Ok(req) = native_contracts::runtime::activate("native.srez", target) {
+                                    let _ = c.dispatch(&req);
+                                }
                             }
                         });
                     }

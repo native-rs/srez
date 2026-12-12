@@ -528,10 +528,7 @@ fn notify_clip(owner: HWND) {
         let target = hwnd as usize;
         std::thread::spawn(move || {
             if let Ok(catalog) = native_contracts::runtime::Catalog::current() {
-                if catalog.enabled("native.srez")
-                    && catalog
-                        .resolve("native.clip", Some("clip.history.open"))
-                        .is_ok()
+                if catalog.can_signal("native.srez", "native.clip", "clip.history.open")
                     && GetClipboardSequenceNumber() == seq
                 {
                     PostMessageW(target as HWND, WM_APP + 51, seq as usize, 0);

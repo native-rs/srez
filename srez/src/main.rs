@@ -57,16 +57,6 @@ fn main() {
     }
     #[cfg(not(windows))]
     {
-        if std::env::args_os()
-            .nth(1)
-            .is_some_and(|s| s == "--native-register")
-        {
-            let video =
-                std::env::current_exe().is_ok_and(|p| p.with_file_name("ffmpeg.exe").is_file());
-            std::process::exit(i32::from(
-                !video || native_contracts::runtime::register_self("native.srez").is_err(),
-            ));
-        }
         let mut args = std::env::args_os().skip(1);
         if args
             .next()
