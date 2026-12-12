@@ -21,23 +21,23 @@
 
 ## Интерфейс native.
 
-Снимки относятся к выпуску 0.1.12.
+Здесь показана текущая разработка. В [установщике 0.1.12](https://github.com/native-rs/srez/releases/tag/v0.1.12) ещё используется прежняя палитра.
 
 Захват запускается из трея или горячей клавишей. Выбери область, чтобы скопировать снимок, открыть разметку или начать запись.
 
 <p align="center">
-  <img src="docs/native-settings.webp" alt="Настройки захвата в Срезе" width="672">
+  <img src="docs/settings.png" alt="Настройки захвата в Срезе" width="672">
 </p>
 
 <p align="center">
-  <img src="docs/native-setup.webp" alt="Мастер установки Среза" width="518">
+  <img src="docs/setup.png" alt="Мастер установки Среза" width="518">
 </p>
 
 <details>
 <summary>Разметка и экспорт записи</summary>
 <br>
-<p><img src="docs/native-editor.webp" alt="Разметка выделенной области" width="616"></p>
-<p><img src="docs/native-export.webp" alt="Экспорт записи с выбором формата и обрезкой" width="718"></p>
+<p><img src="docs/editor.png" alt="Разметка выделенной области" width="616"></p>
+<p><img src="docs/export.png" alt="Экспорт записи с выбором формата и обрезкой" width="718"></p>
 </details>
 
 ## Сборка
