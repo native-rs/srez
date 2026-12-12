@@ -229,7 +229,12 @@ function Test-WindowTheme([IntPtr]$Handle, [string]$Name) {
         foreach ($mode in @(0,1)) {
             New-ItemProperty $key -Name $property -Value $mode -PropertyType DWord -Force | Out-Null
             [SrezDesktop]::NotifyTheme($Handle)
-            $value = if ($mode) { 255 } else { 28 }
+            # (11,70) is on the settings sidebar (field), but on paper in Setup.
+            $value = if ($Name -eq 'setup') {
+                if ($mode) { 255 } else { 28 }
+            } else {
+                if ($mode) { 243 } else { 32 }
+            }
             $theme = if ($mode) { 'light' } else { 'dark' }
             Wait-Until "$Name switches to $theme" {
                 $c = [SrezDesktop]::Pixel($box.X + 11, $box.Y + 70)
