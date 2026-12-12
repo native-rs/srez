@@ -230,9 +230,13 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
     let mut surface = Canvas::new(w, h, WIDTH, HEIGHT)?;
     let colors = surface.palette;
     let hovered = |control| view.hover == Some(control);
-    static ART: OnceLock<Pixmap> = OnceLock::new();
-    let art =
-        ART.get_or_init(|| Canvas::brand_mark(include_bytes!("../assets/settings-cover.png")));
+    static LIGHT: OnceLock<Pixmap> = OnceLock::new();
+    static DARK: OnceLock<Pixmap> = OnceLock::new();
+    let art = if colors.paper == srez_ui::DARK.paper {
+        DARK.get_or_init(|| Canvas::brand_mark(include_bytes!("../assets/settings-cover-dark.png")))
+    } else {
+        LIGHT.get_or_init(|| Canvas::brand_mark(include_bytes!("../assets/settings-cover.png")))
+    };
     surface.picture(Area(25, 10, 44, 44), art);
     text(
         &mut surface,

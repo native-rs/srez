@@ -109,11 +109,14 @@ impl Page<'_> {
     }
 }
 
-fn cover() -> &'static Pixmap {
-    static COVER: OnceLock<Pixmap> = OnceLock::new();
-    COVER.get_or_init(|| {
-        Canvas::brand_mark(include_bytes!("../assets/cover.png"))
-    })
+fn cover(dark: bool) -> &'static Pixmap {
+    static LIGHT: OnceLock<Pixmap> = OnceLock::new();
+    static DARK: OnceLock<Pixmap> = OnceLock::new();
+    if dark {
+        DARK.get_or_init(|| Canvas::brand_mark(include_bytes!("../assets/cover-dark.png")))
+    } else {
+        LIGHT.get_or_init(|| Canvas::brand_mark(include_bytes!("../assets/cover.png")))
+    }
 }
 
 pub fn render(
@@ -127,7 +130,10 @@ pub fn render(
     let colors = surface.palette;
     let control = Control { hover, focus };
     let installing = matches!(page, Page::Installing { .. });
-    surface.picture(Area(24, 8, 34, 34), cover());
+    surface.picture(
+        Area(24, 8, 34, 34),
+        cover(colors.paper == srez_ui::DARK.paper),
+    );
     text(
         &mut surface,
         Area(64, 0, 164, 50),
