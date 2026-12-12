@@ -5,7 +5,7 @@ use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke
 pub type Rgb = (u8, u8, u8);
 mod palette;
 mod theme;
-pub use theme::refresh_theme;
+pub use theme::{current as current_palette, refresh_theme};
 #[cfg(windows)]
 pub use theme::set_dark_mode;
 pub use palette::*;
