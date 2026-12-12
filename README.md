@@ -5,7 +5,9 @@
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="media/logo-dark.svg"><img src="media/logo-light.svg" width="24" height="24" alt=""></picture> Сними нужное, отметь важное и сразу вставь результат в чат.
 
-**[Скачать для Windows x64](https://github.com/native-rs/srez/releases/latest)** · [Снимки интерфейса](#интерфейс-native) · [Каталог native.](https://github.com/native-rs#компоненты)
+**[Скачать для Windows x64](https://github.com/native-rs/srez/releases/download/v0.1.12/SrezSetup-0.1.12-x64.exe)** · [Снимки интерфейса](#интерфейс-native) · [Каталог native.](https://github.com/native-rs#компоненты)
+
+Сборка 0.1.12 доступна участникам репозитория. Встроенная проверка обращается к [публичным выпускам](https://github.com/svlktv/srez/releases). Для обновления закрытой сборки открой [выпуски native-rs](https://github.com/native-rs/srez/releases).
 
 ## Что можно сделать
 
@@ -18,6 +20,8 @@
 | Держать снимок перед глазами | Закрепи его поверх окон. В закреплённом снимке можно менять масштаб и открывать разметку. |
 
 ## Интерфейс native.
+
+Снимки относятся к выпуску 0.1.12.
 
 Захват запускается из трея или горячей клавишей. Выбери область, чтобы скопировать снимок, открыть разметку или начать запись.
 
@@ -41,3 +45,5 @@
 Скрипт [scripts/build-release.sh](scripts/build-release.sh) собирает Срез, мастер установки и MSI для Windows x64 на Linux с Rust, WiX-совместимыми инструментами и NASM. Приложение лежит в `srez/`, общий рендер интерфейса — в `srez-ui/`, мастер установки — в `srez-setup/`.
 
 Варианты утверждённого знака для Windows создаёт [scripts/render-srez-mark.py](scripts/render-srez-mark.py).
+
+Палитра Среза и Setup собирается из светлой темы [design](https://github.com/native-rs/design). При обновлении токенов выполни `python scripts/sync-palette.py ../design/tokens/native-ui.v2.json`. Для проверки добавь `--check`. Сборка использует готовый файл `srez-ui/src/palette.rs`. Цвета снимков и инструментов рисования не зависят от темы.

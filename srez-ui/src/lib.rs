@@ -3,20 +3,8 @@ use std::sync::OnceLock;
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
 
 pub type Rgb = (u8, u8, u8);
-pub const PAPER: Rgb = (252, 251, 249);
-pub const INK: Rgb = (37, 34, 30);
-pub const MUTED: Rgb = (97, 91, 83);
-pub const RULE: Rgb = (221, 216, 208);
-pub const FIELD: Rgb = (248, 246, 242);
-pub const WASH: Rgb = (238, 234, 227);
-pub const ACCENT: Rgb = (48, 43, 38);
-pub const ACCENT_HOVER: Rgb = (72, 64, 56);
-pub const WHITE: Rgb = (255, 255, 255);
-pub const TINT: Rgb = (236, 230, 221);
-pub const DANGER: Rgb = (154, 43, 39);
-pub const DANGER_WASH: Rgb = (249, 235, 231);
-pub const GRAPHITE: Rgb = (35, 33, 30);
-pub const CHANNEL: Rgb = (246, 244, 240);
+mod palette;
+pub use palette::*;
 
 #[derive(Clone, Copy)]
 pub struct Area(pub i32, pub i32, pub i32, pub i32);

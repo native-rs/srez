@@ -3323,7 +3323,7 @@ impl App {
                         }
                         Ok(None) => {
                             if self.manual_update_check {
-                                self.settings_status = "Установлена последняя версия.".into();
+                                self.settings_status = "В публичном канале нет более новой версии.".into();
                             }
                             updates::State::Idle
                         }
@@ -3355,7 +3355,7 @@ impl App {
                             return true;
                         }
                         Ok(false) => {
-                            self.settings_status = "Установлена последняя версия.".into();
+                            self.settings_status = "В публичном канале нет более новой версии.".into();
                             self.update = updates::State::Idle;
                         }
                         Err(message) => {
