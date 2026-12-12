@@ -416,7 +416,7 @@ fn button(
         let Area(x, y, w, h) = area;
         surface.rounded(Area(x - 3, y - 3, w + 6, h + 6), 10., PAPER, Some(ACCENT));
     }
-    surface.rounded(area, 8., fill, Some(edge));
+    surface.rounded(area, 6., fill, Some(edge));
     surface.text(area, label, 14., Weight::Demi, ink, Align::Center);
 }
 
@@ -451,10 +451,15 @@ pub fn preview(path: &std::path::Path, page: &str) -> Result<(), Box<dyn std::er
             disable_snipping: false,
         },
     };
-    let w = WIDTH as u32 * 3 / 2;
-    let h = HEIGHT as u32 * 3 / 2;
+    let scale = std::env::var("SREZ_PREVIEW_SCALE")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok())
+        .filter(|value| matches!(value, 100 | 125 | 150 | 200))
+        .unwrap_or(150);
+    let w = WIDTH as u32 * scale / 100;
+    let h = HEIGHT as u32 * scale / 100;
     let mut image = render(&screen, w, h, None, None).ok_or("could not render setup")?;
-    let corner = 12.0_f32;
+    let corner = 8.0 * scale as f32 / 100.0;
     let stride = w as usize;
     for y in 0..corner.ceil() as usize {
         for x in 0..corner.ceil() as usize {

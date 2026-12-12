@@ -240,12 +240,12 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         &mut surface,
         Area(75, 0, 495, 63),
         "Настройки Среза",
-        23.,
+        20.,
         Weight::Demi,
         INK,
     );
     if hovered(Control::Close) {
-        surface.rounded(CLOSE, 7., WASH, None);
+        surface.rounded(CLOSE, 6., WASH, None);
     }
     surface.line(&[(625., 24.), (636., 35.)], MUTED, 1.4);
     surface.line(&[(636., 24.), (625., 35.)], MUTED, 1.4);
@@ -254,7 +254,7 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
     for &(section, title, area) in SECTIONS {
         let active = section == view.section;
         if hovered(Control::Tab(section)) && !active {
-            surface.rounded(Area(area.0, area.1, area.2, 33), 7., WASH, None);
+            surface.rounded(Area(area.0, area.1, area.2, 33), 6., WASH, None);
         }
         surface.text(
             Area(area.0, area.1, area.2, 33),
@@ -324,7 +324,7 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         let (heading, detail, value) = control.content(view);
         let over = hovered(control);
         if over {
-            surface.rounded(area, 7., FIELD, None);
+            surface.rounded(area, 6., FIELD, None);
         }
         surface.line(
             &[(x as f32, (y + h) as f32), ((x + w) as f32, (y + h) as f32)],
@@ -376,14 +376,14 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
                 surface.rounded(
                     Area(left, y + 14, 44, 22),
                     11.,
-                    if active { ACCENT } else { WASH },
-                    (!active).then_some(RULE),
+                    if active { ACCENT } else if over { WASH } else { PAPER },
+                    (!active).then_some(MUTED),
                 );
                 surface.rounded(
                     Area(left + if active { 25 } else { 3 }, y + 17, 16, 16),
                     8.,
-                    WHITE,
-                    (!active).then_some(RULE),
+                    if active { WHITE } else { MUTED },
+                    None,
                 );
             }
         }
@@ -427,7 +427,7 @@ fn choice(surface: &mut Canvas, area: Area, label: &str, active: bool, hover: bo
     if active || hover {
         surface.rounded(
             area,
-            5.,
+            6.,
             if active { TINT } else { WASH },
             active.then_some(ACCENT),
         );
@@ -445,7 +445,7 @@ fn choice(surface: &mut Canvas, area: Area, label: &str, active: bool, hover: bo
 fn button(surface: &mut Canvas, area: Area, label: &str, over: bool, active: bool) {
     surface.rounded(
         area,
-        7.,
+        6.,
         if active {
             TINT
         } else if over {
@@ -486,7 +486,12 @@ pub fn preview(path: &std::path::Path, section: Section) -> Result<(), Box<dyn s
         update: "Проверить обновления",
         version: env!("CARGO_PKG_VERSION"),
     };
-    let pixmap = render(&view, WIDTH as u32 * 3 / 2, HEIGHT as u32 * 3 / 2)
+    let scale = std::env::var("SREZ_PREVIEW_SCALE")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok())
+        .filter(|value| matches!(value, 100 | 125 | 150 | 200))
+        .unwrap_or(150);
+    let pixmap = render(&view, WIDTH as u32 * scale / 100, HEIGHT as u32 * scale / 100)
         .ok_or("could not render settings")?;
     pixmap.save_png(path)?;
     Ok(())

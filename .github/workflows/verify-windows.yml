@@ -40,3 +40,40 @@ jobs:
           name: srez-windows-preview
           path: ${{ runner.temp }}/srez-windows-preview
           if-no-files-found: ignore
+
+  previews:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Собрать рендер настроек и установки
+        run: |
+          cargo build --locked --manifest-path srez/Cargo.toml
+          cargo build --locked --manifest-path srez-setup/Cargo.toml
+      - name: Проверить состояния в четырёх масштабах
+        run: |
+          set -euo pipefail
+          for scale in 100 125 150 200; do
+            export SREZ_PREVIEW_SCALE="$scale"
+            mkdir -p "previews/$scale"
+            for tab in capture video windows; do
+              srez/target/debug/srez --settings-preview "previews/$scale/settings-$tab.png" "$tab"
+            done
+            for state in options update installing done failed; do
+              srez-setup/target/debug/srez-setup --preview "previews/$scale/setup-$state.png" "$state"
+            done
+          done
+          python3 - <<'PY'
+          import pathlib, struct
+          files = sorted(pathlib.Path("previews").glob("*/*.png"))
+          assert len(files) == 32
+          for path in files:
+              scale = int(path.parent.name)
+              size = (672, 485) if path.name.startswith("settings-") else (518, 404)
+              assert struct.unpack(">II", path.read_bytes()[16:24]) == tuple(n*scale//100 for n in size), path
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: srez-ui-scales
+          path: previews/
+          if-no-files-found: error
