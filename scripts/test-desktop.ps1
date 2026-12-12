@@ -358,29 +358,29 @@ try {
     Message $service 32780
     Wait-Until 'settings opens' { Visible 'settings' }
     $settings = [SrezDesktop]::Bounds((Get-Window 'settings'))
-    $settingsScale = $settings.Width / 672.0
+    $settingsScale = $settings.Width / 764.0
     Save-View 'settings-capture' $settings
-    [SrezDesktop]::Click($settings.X + 515 * $settingsScale, $settings.Y + 250 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 614 * $settingsScale, $settings.Y + 242 * $settingsScale)
     Wait-Until 'video mode is selected directly' {
         (Get-Content (Join-Path $profileDir 'settings.json') -Raw | ConvertFrom-Json).default_mode -eq 'Video'
     }
-    [SrezDesktop]::Click($settings.X + 348 * $settingsScale, $settings.Y + 250 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 446 * $settingsScale, $settings.Y + 242 * $settingsScale)
     Wait-Until 'screenshot mode is selected directly' {
         (Get-Content (Join-Path $profileDir 'settings.json') -Raw | ConvertFrom-Json).default_mode -eq 'Shot'
     }
-    [SrezDesktop]::Click($settings.X + 176 * $settingsScale, $settings.Y + 82 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 87 * $settingsScale, $settings.Y + 145 * $settingsScale)
     Save-View 'settings-video' $settings
     Test-WindowTheme (Get-Window 'settings') 'settings-video'
-    [SrezDesktop]::Click($settings.X + 554 * $settingsScale, $settings.Y + 304 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 707 * $settingsScale, $settings.Y + 296 * $settingsScale)
     Wait-Until 'system sound control on the recording tab persists' {
         $settingsFile = Join-Path $profileDir 'settings.json'
         (Get-Content $settingsFile -Raw | ConvertFrom-Json).sound -eq $true
     }
-    [SrezDesktop]::Click($settings.X + 554 * $settingsScale, $settings.Y + 304 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 707 * $settingsScale, $settings.Y + 296 * $settingsScale)
     Wait-Until 'system sound setting switches back' {
         (Get-Content (Join-Path $profileDir 'settings.json') -Raw | ConvertFrom-Json).sound -eq $false
     }
-    [SrezDesktop]::Click($settings.X + 277 * $settingsScale, $settings.Y + 82 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 87 * $settingsScale, $settings.Y + 185 * $settingsScale)
     Save-View 'settings-windows' $settings
     Message (Get-Window 'settings') 16
     Wait-Until 'settings closes' { !(Visible 'settings') }
