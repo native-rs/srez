@@ -25,15 +25,53 @@ pub enum Weight {
 pub const REGULAR_FONT: &[u8] = include_bytes!("../assets/fonts/Inter-400Regular.ttf");
 pub const BOLD_FONT: &[u8] = include_bytes!("../assets/fonts/Inter-700Bold.ttf");
 
+#[cfg(windows)]
+fn system_font(weight: Weight) -> Option<FontRef<'static>> {
+    use ab_glyph::VariableFont;
+    static VARIABLE: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+    static REGULAR: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+    static SEMIBOLD: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+    let load = |name: &str| {
+        let root = std::path::PathBuf::from(std::env::var_os("SystemRoot")?);
+        std::fs::read(root.join("Fonts").join(name)).ok()
+    };
+    if let Some(data) = VARIABLE.get_or_init(|| load("SegUIVar.ttf")) {
+        if let Ok(mut font) = FontRef::try_from_slice(data) {
+            let value = match weight {
+                Weight::Regular => 400.,
+                Weight::Medium => 500.,
+                Weight::Demi => 600.,
+            };
+            font.set_variation(b"wght", value);
+            font.set_variation(b"opsz", 14.);
+            return Some(font);
+        }
+    }
+    let bytes = match weight {
+        Weight::Demi => SEMIBOLD.get_or_init(|| load("seguisb.ttf")),
+        _ => REGULAR.get_or_init(|| load("segoeui.ttf")),
+    };
+    FontRef::try_from_slice(bytes.as_deref()?).ok()
+}
+
 fn font(weight: Weight) -> &'static FontRef<'static> {
     static REGULAR: OnceLock<FontRef<'static>> = OnceLock::new();
+    static MEDIUM: OnceLock<FontRef<'static>> = OnceLock::new();
     static BOLD: OnceLock<FontRef<'static>> = OnceLock::new();
     let (slot, bytes) = match weight {
-        Weight::Regular | Weight::Medium => (&REGULAR, REGULAR_FONT),
+        Weight::Regular => (&REGULAR, REGULAR_FONT),
+        Weight::Medium => (&MEDIUM, REGULAR_FONT),
         Weight::Demi => (&BOLD, BOLD_FONT),
     };
-    slot.get_or_init(|| FontRef::try_from_slice(bytes).expect("bundled Inter font"))
+    slot.get_or_init(|| {
+        #[cfg(windows)]
+        if let Some(face) = system_font(weight) {
+            return face;
+        }
+        FontRef::try_from_slice(bytes).expect("bundled Inter font")
+    })
 }
+
 pub struct Canvas {
     pub palette: Palette,
     image: Pixmap,
@@ -105,7 +143,18 @@ impl Canvas {
             .draw_pixmap(0, 0, artwork.as_ref(), &layer, matrix, None);
     }
 
-    pub fn rounded(&mut self, area: Area, radius: f32, fill: Rgb, edge: Option<Rgb>) {
+    // Match the rounded tile used by the tray. Cache the masked bitmap once.
+    pub fn brand_mark(bytes: &[u8]) -> Pixmap {
+        let mut mark = Pixmap::decode_png(bytes).expect("bundled brand mark");
+        let (w, h) = (mark.width(), mark.height());
+        let mut mask = tiny_skia::Mask::new(w, h).expect("brand mask");
+        let path = Self::shape(Area(0, 0, w as i32, h as i32), w as f32 * 0.19);
+        mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+        mark.apply_mask(&mask);
+        mark
+    }
+
+    fn shape(area: Area, radius: f32) -> tiny_skia::Path {
         let Area(x, y, w, h) = area;
         let (x, y, w, h) = (x as f32, y as f32, w as f32, h as f32);
         let r = radius.min(w / 2.).min(h / 2.);
@@ -121,7 +170,11 @@ impl Canvas {
         path.line_to(x, y + r);
         path.cubic_to(x, y + r - k, x + r - k, y, x + r, y);
         path.close();
-        let path = path.finish().expect("rounded rectangle");
+        path.finish().expect("rounded rectangle")
+    }
+
+    pub fn rounded(&mut self, area: Area, radius: f32, fill: Rgb, edge: Option<Rgb>) {
+        let path = Self::shape(area, radius);
         self.image
             .fill_path(&path, &paint(fill), FillRule::Winding, self.matrix, None);
         if let Some(edge) = edge {
@@ -160,17 +213,31 @@ impl Canvas {
         if measure(&face, value) <= limit * self.sx {
             return value.to_owned();
         }
-        let chars: Vec<char> = value.chars().collect();
-        let leading = chars.len().min(3);
-        let left: String = chars[..leading].iter().collect();
-        for begin in leading..=chars.len() {
-            let tail: String = chars[begin..].iter().collect();
-            let candidate = format!("{left}…{tail}");
-            if measure(&face, &candidate) <= limit * self.sx {
-                return candidate;
-            }
+        // Find a fitting suffix without measuring every remaining long path.
+        let width = limit * self.sx;
+        let left: String = value.chars().take(3).collect();
+        let prefix = format!("{left}…");
+        let available = width - measure(&face, &prefix);
+        if available < 0. {
+            return ellipsis(&face, value, width);
         }
-        "…".into()
+        let mark = face.glyph_id('…');
+        let mut start = value.len();
+        let mut suffix_width = 0.;
+        let mut next = None;
+        for (index, ch) in value.char_indices().rev() {
+            if index < left.len() {
+                break;
+            }
+            let id = face.glyph_id(ch);
+            suffix_width += face.h_advance(id) + next.map_or(0., |right| face.kern(id, right));
+            if suffix_width + face.kern(mark, id) > available {
+                break;
+            }
+            next = Some(id);
+            start = index;
+        }
+        prefix + &value[start..]
     }
     pub fn paragraph(&mut self, area: Area, words: &str, size: f32, color: Rgb) {
         let face = font(Weight::Regular).as_scaled(PxScale::from(size * self.sy));

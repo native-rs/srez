@@ -232,7 +232,7 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
     let hovered = |control| view.hover == Some(control);
     static ART: OnceLock<Pixmap> = OnceLock::new();
     let art = ART.get_or_init(|| {
-        Pixmap::decode_png(include_bytes!("../assets/settings-cover.png")).expect("settings mark")
+        Canvas::brand_mark(include_bytes!("../assets/settings-cover.png"))
     });
     surface.picture(Area(25, 10, 44, 44), art);
     text(
@@ -496,4 +496,21 @@ pub fn preview(path: &std::path::Path, section: Section) -> Result<(), Box<dyn s
         .ok_or("could not render settings")?;
     pixmap.save_png(path)?;
     Ok(())
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_paths_keep_the_drive_and_filename() {
+        let canvas = Canvas::new(672, 485, WIDTH, HEIGHT).unwrap();
+        let path = format!("C:/{}чек №2.pdf", "Вложения/".repeat(3000));
+        let short = canvas.shorten_path(&path, 220., 13.);
+        assert!(short.starts_with("C:/…"));
+        assert!(short.ends_with("чек №2.pdf"));
+        assert_eq!(canvas.shorten_path("C:/я", 220., 13.), "C:/я");
+        assert_eq!(canvas.shorten_path("C:/я", 0., 13.), "");
+    }
 }

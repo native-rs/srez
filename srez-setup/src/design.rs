@@ -112,8 +112,7 @@ impl Page<'_> {
 fn cover() -> &'static Pixmap {
     static COVER: OnceLock<Pixmap> = OnceLock::new();
     COVER.get_or_init(|| {
-        Pixmap::decode_png(include_bytes!("../assets/cover.png"))
-            .expect("bundled cover is valid PNG")
+        Canvas::brand_mark(include_bytes!("../assets/cover.png"))
     })
 }
 
