@@ -15,7 +15,7 @@ use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-pub use srez_ui::{ACCENT, GRAPHITE as BACK, INK as TEXT, MUTED, PAPER as PANEL, RULE as LINE};
+pub use srez_ui::{ACCENT, GRAPHITE as BACK};
 
 pub fn wide(s: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain([0]).collect()
@@ -528,10 +528,7 @@ fn notify_clip(owner: HWND) {
         let target = hwnd as usize;
         std::thread::spawn(move || {
             if let Ok(catalog) = native_contracts::runtime::Catalog::current() {
-                if catalog.enabled("native.srez")
-                    && catalog
-                        .resolve("native.clip", Some("clip.history.open"))
-                        .is_ok()
+                if catalog.can_signal("native.srez", "native.clip", "clip.history.open")
                     && GetClipboardSequenceNumber() == seq
                 {
                     PostMessageW(target as HWND, WM_APP + 51, seq as usize, 0);
