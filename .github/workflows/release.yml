@@ -3,12 +3,6 @@ name: Выпуск для Windows
 on:
   push:
     branches: [main]
-    paths:
-      - release-version
-      - release-revision
-      - .github/workflows/release.yml
-    tags:
-      - v*
   workflow_dispatch:
 
 permissions:
@@ -24,15 +18,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        id: packages
-        with:
-          path: dist/
-          key: srez-windows-${{ hashFiles('srez/**', 'srez-ui/**', 'srez-setup/**', 'release-version', 'release-revision', 'scripts/build-*.sh') }}
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends msitools wixl nasm
-        if: steps.packages.outputs.cache-hit != 'true'
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends msitools wixl nasm nsis
       - run: ./scripts/build-release.sh
-        if: steps.packages.outputs.cache-hit != 'true'
+      - name: Build standalone Preview
+        run: |
+          set -euo pipefail
+          version="$(cat release-version)"
+          mkdir -p dist/packages
+          cp srez/assets/srez.ico srez-setup/payload/app.ico
+          cp srez-setup/payload/Srez-Sources.zip srez-setup/payload/FFmpeg-sources.zip
+          makensis -V2 -DVIDEO -DAPP=Srez -DVER="$version" -DEXE=Srez.exe -DSRC="$PWD/srez-setup/payload" -DSUMMARY="Снимки и запись экрана" scripts/client-preview.nsi
+          mv dist/packages/Srez-Preview-Setup-*.exe dist/
       - uses: actions/upload-artifact@v4
         with:
           name: srez-windows
@@ -83,32 +79,46 @@ jobs:
           $package = (Resolve-Path scripts/current.msi).Path
           powershell.exe -STA -NoProfile -File scripts/test-desktop.ps1 -Package $package
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-  publish:
+  preview:
     needs: test-install
-    runs-on: ubuntu-24.04
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
     permissions:
       contents: write
+    concurrency:
+      group: preview-publish
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: srez-windows
-          path: dist/
-      - name: Опубликовать выпуск
+          path: publish
+      - name: Publish verified Windows Preview
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          version="$(cat release-version)"
+          set -euo pipefail
+          version=$(cat release-version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="v$version"
-          setup="dist/SrezSetup-$version-x64.exe"
-          package="dist/Srez-$version-x64.msi"
-          if gh release view "$tag" > /dev/null 2>&1; then
-            echo "Release $tag already exists."
+          cd publish
+          asset="Srez-Preview-Setup-${version}-x64.exe"
+          test -s "$asset"
+          sha256sum "$asset" > "$asset.sha256"
+          sha256sum -c "$asset.sha256"
+          if gh release view "$tag" --json isDraft,isPrerelease,assets > "$RUNNER_TEMP/existing.json"; then
+            jq -e --arg file "$asset" '.isPrerelease and (.isDraft | not) and (.assets | map(.name) | index($file) != null and index($file + ".sha256") != null)' "$RUNNER_TEMP/existing.json"
+            echo "Version already published. Existing assets kept."
             exit 0
           fi
-          gh release create "$tag" "$setup#Установщик Windows x64" "$package#MSI для Windows x64" \
-            --target "$GITHUB_SHA" --title "Срез $version" --latest \
-            --notes "Снимки, разметка и запись экрана для Windows. Для установки скачай SrezSetup-$version-x64.exe."
-          gh release view "$tag" --json url,assets,tagName
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          fi
+          gh release create "$tag" "$asset" "$asset.sha256" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Srez $version Preview" --notes "Windows 11 x64. Установщик $asset и контрольная сумма SHA-256."
+          gh release view "$tag" --json url,assets,isPrerelease
