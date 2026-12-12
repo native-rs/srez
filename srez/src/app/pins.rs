@@ -251,26 +251,27 @@ impl App {
     }
 
     pub(super) fn paint_pin(&self, dc: HDC, area: Rect, pin: &Pin) {
-        fill(dc, area, PANEL);
+        let colors = srez_ui::current_palette();
+        fill(dc, area, colors.paper);
         label(
             dc,
             Rect::new(11, 0, area.w - 135, BAR),
             "Снимок",
             13,
             true,
-            TEXT,
+            colors.ink,
             false,
         );
-        fill(dc, Rect::new(0, area.bottom() - FOOT, area.w, 1), LINE);
+        fill(dc, Rect::new(0, area.bottom() - FOOT, area.w, 1), colors.rule);
         let c = Pin::content(area);
-        fill(dc, c, srez_ui::CHANNEL);
+        fill(dc, c, colors.channel);
         unsafe {
             let state = SaveDC(dc);
             IntersectClipRect(dc, c.x, c.y, c.right(), c.bottom());
             blit(dc, &pin.frame, pin.image_rect(area));
             RestoreDC(dc, state);
         }
-        fill(dc, Rect::new(0, BAR - 1, area.w, 1), LINE);
+        fill(dc, Rect::new(0, BAR - 1, area.w, 1), colors.rule);
         for (r, action, icon) in actions(area) {
             let style = match action {
                 PinAction::Edit => Style::Primary,
@@ -288,24 +289,24 @@ impl App {
             &format!("{}%", shown as i32),
             12,
             true,
-            MUTED,
+            colors.muted,
             true,
         );
-        outline(dc, area, LINE, 1);
+        outline(dc, area, colors.rule, 1);
         let grip = Rect::new(
             area.right() - EDGE - 1,
             area.bottom() - EDGE - 1,
             EDGE + 1,
             EDGE + 1,
         );
-        fill(dc, grip, PANEL);
+        fill(dc, grip, colors.paper);
         let corner = Point::new(area.right() - 3, area.bottom() - 3);
         for size in [4, 8] {
             line(
                 dc,
                 Point::new(corner.x - size, corner.y),
                 Point::new(corner.x, corner.y - size),
-                MUTED,
+                colors.muted,
                 1,
             );
         }

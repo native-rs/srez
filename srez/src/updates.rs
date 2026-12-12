@@ -48,6 +48,9 @@ impl State {
         }
     }
     pub fn label(&self) -> String {
+        if cfg!(feature = "hub-preview") {
+            return "Обновления Preview в Hub".into();
+        }
         match self {
             Self::Idle => "Проверить обновления".into(),
             Self::Checking => "Проверяем…".into(),
@@ -140,6 +143,9 @@ fn update_available(latest: [u32; 3], installed: [u32; 3]) -> bool {
 }
 
 fn latest() -> Result<Option<Release>, String> {
+    if cfg!(feature = "hub-preview") {
+        return Ok(None);
+    }
     let check = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()

@@ -439,6 +439,7 @@ struct App {
     hook_ok: bool,
     settings_status: String,
     settings_section: crate::settings::Section,
+    clip_available: bool,
     snipping_status: crate::snipping::Status,
     selection: Option<Selection>,
     input: Option<Input>,
@@ -551,6 +552,7 @@ pub fn run() {
             hook_ok: hotkey::start(service),
             settings_status: update_error,
             settings_section: crate::settings::Section::default(),
+            clip_available: false,
             snipping_status: crate::snipping::status(),
             selection: None,
             input: None,
@@ -672,6 +674,15 @@ unsafe fn make_icon(resource: usize) -> HICON {
         CopyIcon(LoadIconW(null_mut(), IDI_APPLICATION))
     } else {
         image.cast()
+    }
+}
+
+fn refresh_core_theme() {
+    use native_contracts::core::{self, Theme};
+    match core::preferences("native.srez").theme {
+        Theme::System => srez_ui::refresh_theme(),
+        Theme::Light => srez_ui::set_dark_mode(false),
+        Theme::Dark => srez_ui::set_dark_mode(true),
     }
 }
 
@@ -890,7 +901,7 @@ impl App {
                 } else {
                     false
                 };
-                let top = if hwnd == self.settings { 96 } else { 57 };
+                let top = if hwnd == self.settings { 44 } else { 57 };
                 if p.x >= 0 && p.x < area.w && p.y >= 0 && p.y < ui::scale(s, top) && !control {
                     Some(HTCAPTION as isize)
                 } else {
@@ -969,7 +980,7 @@ impl App {
                 Some(0)
             }
             WM_SETTINGCHANGE | WM_THEMECHANGED if hwnd == self.settings => {
-                srez_ui::refresh_theme();
+                refresh_core_theme();
                 invalidate(hwnd);
                 Some(0)
             }
@@ -1243,11 +1254,10 @@ impl App {
                     8 | 9 => {
                         std::thread::spawn(move || {
                             if let Ok(c) = native_contracts::runtime::Catalog::current() {
-                                let _ = c.launch(if action == 8 {
-                                    "native.clip"
-                                } else {
-                                    "native.hub"
-                                });
+                                let target = if action == 8 { "native.clip" } else { "native.hub" };
+                                if let Ok(req) = native_contracts::runtime::activate("native.srez", target) {
+                                    let _ = c.dispatch(&req);
+                                }
                             }
                         });
                     }
@@ -1260,9 +1270,11 @@ impl App {
     }
 
     fn show_settings(&mut self) {
-        srez_ui::refresh_theme();
+        refresh_core_theme();
         self.snipping_status = crate::snipping::status();
         let (monitor, _, work) = monitor(cursor());
+        self.clip_available = native_contracts::runtime::Catalog::current()
+            .is_ok_and(|c| c.can_signal("native.srez","native.clip","clip.history.open"));
         use crate::settings::{HEIGHT, WIDTH};
         self.settings_scale = fitting_scale(monitor_scale(monitor), work, WIDTH, HEIGHT);
         let s = |x| ui::scale(self.settings_scale, x);
@@ -1279,6 +1291,7 @@ impl App {
     }
 
     fn show_capture(&mut self) {
+        refresh_core_theme();
         if self.scroll.is_some() {
             self.finish_scroll("Снимок скопирован.");
             return;
@@ -1569,6 +1582,16 @@ impl App {
                 }
                 let action = match control {
                     Control::Close | Control::Tab(_) => unreachable!(),
+                    Control::History => {
+                        self.cancel_remap();
+                        std::thread::spawn(|| {
+                            use native_contracts::{Action, runtime::{request,Catalog}};
+                            if let (Ok(c),Ok(req))=(Catalog::current(), request("native.srez",Action::ClipOpen {})){
+                                let _ = c.dispatch(&req);
+                            }
+                        });
+                        return;
+                    }
                     Control::Capture => Action::Hotkey(false),
                     Control::Pin => Action::Hotkey(true),
                     Control::ChooseMode(mode) => Action::DefaultMode(mode),
@@ -2185,6 +2208,11 @@ impl App {
             && matches!(key, VK_ESCAPE | VK_RETURN)
         {
             self.close_input(key == VK_RETURN);
+            return true;
+        }
+        if hwnd == self.settings && key == VK_TAB && self.listen.is_none() && unsafe { GetKeyState(VK_CONTROL as i32) < 0 } {
+            self.settings_section = self.settings_section.next(unsafe {GetKeyState(VK_SHIFT as i32)<0});
+            invalidate(hwnd);
             return true;
         }
         if hwnd == self.settings && key == VK_ESCAPE && self.listen.is_some() {

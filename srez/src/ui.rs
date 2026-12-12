@@ -213,20 +213,18 @@ impl Button {
         }
     }
     pub fn paint(&self, dc: HDC, hover: Point, scale: f32) {
+        let colors = srez_ui::current_palette();
         let s = |x: i32| (x as f32 * scale).round() as i32;
         let over = self.area.contains(hover);
         let style = self.style;
-        use srez_ui::{
-            ACCENT, ACCENT_HOVER, DANGER, DANGER_WASH, INK, PAPER, RULE, TINT, WASH, WHITE,
-        };
         let (bg, edge, fg) = match style {
-            Style::Plain | Style::Segment if over => (WASH, WASH, ACCENT),
-            Style::Plain | Style::Segment => (PAPER, PAPER, INK),
-            Style::Active => (TINT, TINT, ACCENT),
-            Style::Primary => (if over { ACCENT_HOVER } else { ACCENT }, ACCENT, WHITE),
-            Style::Quiet => (if over { WASH } else { PAPER }, RULE, INK),
-            Style::Danger => (DANGER_WASH, if over { DANGER } else { DANGER_WASH }, DANGER),
-            Style::Swatch(c) => (c, if over { INK } else { RULE }, INK),
+            Style::Plain | Style::Segment if over => (colors.wash, colors.wash, colors.accent),
+            Style::Plain | Style::Segment => (colors.paper, colors.paper, colors.ink),
+            Style::Active => (colors.tint, colors.tint, colors.accent),
+            Style::Primary => (if over { colors.accent_hover } else { colors.accent }, colors.accent, colors.white),
+            Style::Quiet => (if over { colors.wash } else { colors.paper }, colors.rule, colors.ink),
+            Style::Danger => (colors.danger_wash, if over { colors.danger } else { colors.danger_wash }, colors.danger),
+            Style::Swatch(c) => (c, if over { colors.ink } else { colors.rule }, colors.ink),
         };
         let mut r = self.area;
         if matches!(style, Style::Swatch(_)) {
@@ -238,7 +236,7 @@ impl Button {
             s(if matches!(style, Style::Swatch(_)) {
                 8
             } else {
-                7
+                6
             }),
             bg,
             edge,
@@ -548,6 +546,7 @@ pub fn scale(sf: f32, value: i32) -> i32 {
 }
 
 pub fn slider(dc: HDC, r: Rect, value: f64, scale: f32) {
+    let colors = srez_ui::current_palette();
     let y = r.y + r.h / 2;
     let h = self::scale(scale, 5).max(3);
     let x = r.x + (r.w as f64 * value.clamp(0.0, 1.0)).round() as i32;
@@ -555,16 +554,16 @@ pub fn slider(dc: HDC, r: Rect, value: f64, scale: f32) {
         dc,
         Rect::new(r.x, y - h / 2, r.w, h),
         h / 2,
-        srez_ui::RULE,
-        srez_ui::RULE,
+        colors.rule,
+        colors.rule,
     );
     if x > r.x {
         round(
             dc,
             Rect::new(r.x, y - h / 2, x - r.x, h),
             h / 2,
-            ACCENT,
-            ACCENT,
+            colors.accent,
+            colors.accent,
         );
     }
     let dot = (scale * 14.).round() as i32;
@@ -572,7 +571,7 @@ pub fn slider(dc: HDC, r: Rect, value: f64, scale: f32) {
         dc,
         Rect::new(x - dot / 2, y - dot / 2, dot, dot),
         dot / 2,
-        srez_ui::WHITE,
-        ACCENT,
+        colors.white,
+        colors.accent,
     );
 }
