@@ -27,7 +27,7 @@ export SREZ_BUILD_JOBS="$(nproc)"
 target=x86_64-pc-windows-gnullvm
 rustup target add "$target"
 cargo fetch --locked --manifest-path srez-setup/Cargo.toml --target "$target"
-cargo build --locked --release --manifest-path srez/Cargo.toml --target "$target"
+cargo build --locked --release --features hub-preview --manifest-path srez/Cargo.toml --target "$target"
 python3 srez-setup/stage.py "$work/ffmpeg/ffmpeg.exe" "$source_archive" "srez/target/$target/release/srez.exe"
 ./srez-setup/make-msi.sh
 cargo build --locked --release --manifest-path srez-setup/Cargo.toml --target "$target"

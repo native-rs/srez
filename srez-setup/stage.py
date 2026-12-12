@@ -20,9 +20,12 @@ readme = (app / "README.txt").read_text(encoding="utf-8").replace(
     "Распакуй архив и запусти Srez.exe. Оставь ffmpeg.exe в той же папке.",
     "Открой Срез через меню «Пуск». В папке программы рядом с Srez.exe лежит ffmpeg.exe.",
 )
+version = (root / "release-version").read_text(encoding="utf-8").strip()
+readme = readme.replace("СРЕЗ · Windows", f"СРЕЗ {version} · Windows", 1)
 (payload / "Readme.txt").write_bytes(("\ufeff" + readme.replace("\n", "\r\n")).encode("utf-8"))
 with zipfile.ZipFile(payload / "Srez-Sources.zip", "w", zipfile.ZIP_DEFLATED, 7, strict_timestamps=False) as source:
-    source.write(root / "LICENSE", "Source/LICENSE")
+    for item in ("LICENSE", "release-version", "release-revision", "scripts/build-release.sh", "scripts/build-ffmpeg.sh"):
+        source.write(root / item, f"Source/{item}")
     source.write(ffmpeg_source, f"Source/FFmpeg/{ffmpeg_source.name}")
     source.write(root / "scripts/build-ffmpeg.sh", "Source/FFmpeg/build-ffmpeg.sh")
     with tarfile.open(ffmpeg_source) as archive:
@@ -52,6 +55,7 @@ with zipfile.ZipFile(payload / "Srez-Sources.zip", "w", zipfile.ZIP_DEFLATED, 7,
         (app, ["Cargo.toml", "Cargo.lock", "build.rs", "README.txt"]),
         (setup, ["Cargo.toml", "Cargo.lock", "build.rs", "srez.wxs", "Shortcut.idt", "_ForceCodepage.idt", "make-msi.sh", "stage.py"]),
         (root / "srez-ui", ["Cargo.toml"]),
+        (root / "vendor/native-contracts", ["Cargo.toml", "SOURCE"]),
     ]:
         paths = [project / file for file in files]
         paths += [file for directory in ("src", "assets") for file in sorted((project / directory).rglob("*")) if file.is_file()]

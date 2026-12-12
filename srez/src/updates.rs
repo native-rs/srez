@@ -16,6 +16,7 @@ use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
 
+// Public release channel. The native-rs repository requires authentication.
 const OWNER: &str = "svlktv";
 const REPOSITORY: &str = "srez";
 const MAX_PACKAGE: usize = 128 * 1024 * 1024;
@@ -47,6 +48,9 @@ impl State {
         }
     }
     pub fn label(&self) -> String {
+        if cfg!(feature = "hub-preview") {
+            return "Обновления Preview в Hub".into();
+        }
         match self {
             Self::Idle => "Проверить обновления".into(),
             Self::Checking => "Проверяем…".into(),
@@ -134,7 +138,14 @@ fn version(raw: &str) -> Option<[u32; 3]> {
     parts.next().is_none().then_some(value)
 }
 
+fn update_available(latest: [u32; 3], installed: [u32; 3]) -> bool {
+    latest > installed
+}
+
 fn latest() -> Result<Option<Release>, String> {
+    if cfg!(feature = "hub-preview") {
+        return Ok(None);
+    }
     let check = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -142,14 +153,14 @@ fn latest() -> Result<Option<Release>, String> {
     let route = format!("/repos/{OWNER}/{REPOSITORY}/releases/latest?srez_check={check}");
     let (status, bytes) = fetch("api.github.com", &route, 1024 * 1024)?;
     if status == 404 {
-        return Ok(None);
+        return Err("Публичный канал обновлений недоступен.".into());
     }
     if status != 200 {
         return Err(format!("GitHub вернул код {status}."));
     }
     let release: GitHubRelease = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     if release.draft || release.prerelease {
-        return Ok(None);
+        return Err("В публичном канале нет стабильного выпуска.".into());
     }
     let raw = release
         .tag_name
@@ -158,7 +169,7 @@ fn latest() -> Result<Option<Release>, String> {
     let latest = version(raw).ok_or("У релиза неверный номер версии.")?;
     let installed =
         version(env!("CARGO_PKG_VERSION")).ok_or("Не удалось определить версию Среза.")?;
-    if latest <= installed {
+    if !update_available(latest, installed) {
         return Ok(None);
     }
     let file = format!("Srez-{raw}-x64.msi");
@@ -390,6 +401,13 @@ fn fetch(host: &str, route: &str, limit: usize) -> Result<(u32, Vec<u8>), String
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_newer_public_builds_are_offered() {
+        assert!(!update_available([0, 1, 11], [0, 1, 12]));
+        assert!(!update_available([0, 1, 12], [0, 1, 12]));
+        assert!(update_available([0, 1, 13], [0, 1, 12]));
+    }
+
     #[test]
     fn stable_versions_only() {
         assert_eq!(version("0.12.2"), Some([0, 12, 2]));

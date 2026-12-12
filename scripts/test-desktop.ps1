@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$Package,
     [string]$Replacement,
-    [string]$Screenshots
+    [string]$Screenshots,
+    [string]$Setup
 )
 $ErrorActionPreference = 'Stop'
 
@@ -96,6 +97,19 @@ public static class SrezDesktop
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string name);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out R rect);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    private static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, UIntPtr w, string value,
+        uint flags, uint timeout, out UIntPtr result);
+    public static bool PressEnter(IntPtr window)
+    {
+        return PostMessage(window, 0x0100, new UIntPtr(13u), IntPtr.Zero);
+    }
+    public static void NotifyTheme(IntPtr window)
+    {
+        UIntPtr result;
+        if (SendMessageTimeoutW(window, 0x001A, UIntPtr.Zero, "ImmersiveColorSet", 2, 5000, out result) == IntPtr.Zero)
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    }
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, UIntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr owner);
@@ -204,6 +218,68 @@ function Message($window, $code) {
         throw "Cannot post message $code to $window"
     }
 }
+function Test-WindowTheme([IntPtr]$Handle, [string]$Name) {
+    if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { return }
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    $property = 'AppsUseLightTheme'
+    $old = Get-ItemPropertyValue $key $property -ErrorAction SilentlyContinue
+    if (!(Test-Path $key)) { New-Item $key -Force | Out-Null }
+    $box = [SrezDesktop]::Bounds($Handle)
+    try {
+        foreach ($mode in @(0,1)) {
+            New-ItemProperty $key -Name $property -Value $mode -PropertyType DWord -Force | Out-Null
+            [SrezDesktop]::NotifyTheme($Handle)
+            # (11,70) is on the settings sidebar (field), but on paper in Setup.
+            $value = if ($Name -eq 'setup') {
+                if ($mode) { 255 } else { 28 }
+            } else {
+                if ($mode) { 243 } else { 32 }
+            }
+            $theme = if ($mode) { 'light' } else { 'dark' }
+            Wait-Until "$Name switches to $theme" {
+                $c = [SrezDesktop]::Pixel($box.X + 11, $box.Y + 70)
+                ($c.R -eq $value) -and ($c.G -eq $value) -and ($c.B -eq $value)
+            }
+            Save-View "$Name-$theme" $box
+        }
+        Write-Host "$Name changed to dark and light without a restart."
+    } finally {
+        if ($null -eq $old) { Remove-ItemProperty $key $property -ErrorAction SilentlyContinue }
+        else { New-ItemProperty $key -Name $property -Value $old -PropertyType DWord -Force | Out-Null }
+        [SrezDesktop]::NotifyTheme($Handle)
+    }
+}
+function Test-SetupWindow {
+    if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Requires isolated hosted Windows.' }
+    $exe = Join-Path $env:LOCALAPPDATA 'Programs\Srez\Srez.exe'
+    if (Test-Path -LiteralPath $exe) { throw 'Expected a clean machine' }
+    $wizard = Start-Process $Setup -PassThru
+    try {
+        Wait-Until 'setup opens' { $wizard.Refresh(); $wizard.MainWindowHandle -ne [IntPtr]::Zero }
+        $window = $wizard.MainWindowHandle
+        Test-WindowTheme $window 'setup'
+        if (![SrezDesktop]::PressEnter($window)) { throw 'Enter failed' }
+        Wait-Until 'setup places application' { Test-Path -LiteralPath $exe } 60
+        Wait-Until 'install record appears' { Test-Path 'HKCU:\Software\Srez\Install' } 30
+        Start-Sleep -Seconds 3
+        Save-View 'setup-complete' ([SrezDesktop]::Bounds($window))
+        Wait-Until 'setup closes after installation' {
+            if (!$wizard.HasExited) { [void]$wizard.CloseMainWindow() }
+            $wizard.HasExited
+        }
+        if ($wizard.ExitCode -ne 0) { throw 'Setup failed' }
+        if ((Get-FileHash $exe).Hash -ne (Get-FileHash $binary.FullName).Hash) { throw 'Embedded MSI mismatch' }
+        $version = (Get-Content 'release-version' -Raw).Trim()
+        $heading = Get-Content (Join-Path (Split-Path $exe) 'Readme.txt') -First 1
+        if (!$heading.Contains(" $version ")) { throw 'Installed help has the wrong version' }
+        $remove = Start-Process msiexec.exe -ArgumentList "/x `"$Package`" /qn /norestart" -PassThru -Wait
+        if ($remove.ExitCode -notin 0,3010 -or (Test-Path $exe)) { throw 'Removal failed' }
+        Write-Host 'EXE wizard installation, binary check and removal passed.'
+    } finally {
+        if (!$wizard.HasExited) { [void]$wizard.CloseMainWindow() }
+        $wizard.Dispose()
+    }
+}
 function Start-Capture {
     [void][SrezDesktop]::SetCursorPos($sx + 100, $sy + 180)
     Message $service 32779
@@ -239,6 +315,7 @@ function Readable-Length($file) {
 [void][SrezDesktop]::SetProcessDPIAware()
 $inputDesktop = [SrezDesktop]::OpenInputDesktop(0, $false, 0x101)
 if ($inputDesktop -eq [IntPtr]::Zero) {
+    if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') { throw 'Hosted runner has no interactive desktop' }
     Write-Host 'Desktop smoke skipped: no interactive input desktop.'
     exit 0
 }
@@ -247,6 +324,7 @@ $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 $sx = $screen.X
 $sy = $screen.Y
 if ($screen.Width -lt 800 -or $screen.Height -lt 640 -or ![SrezDesktop]::SetCursorPos($sx + 5, $sy + 5)) {
+    if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') { throw 'Hosted runner has no interactive desktop' }
     Write-Host 'Desktop smoke skipped: no usable 800x640 desktop.'
     exit 0
 }
@@ -266,6 +344,7 @@ try {
     if ($extract.ExitCode -notin 0, 3010) { throw "Extracting MSI failed: $($extract.ExitCode)" }
     $binary = Get-ChildItem $root -Recurse -Filter 'Srez.exe' | Select-Object -First 1
     if (!$binary) { throw 'Srez.exe is missing from package.' }
+    if ($Setup) { Test-SetupWindow }
     if ($Replacement) {
         Copy-Item -LiteralPath (Resolve-Path -LiteralPath $Replacement) -Destination $binary.FullName -Force
     }
@@ -284,28 +363,29 @@ try {
     Message $service 32780
     Wait-Until 'settings opens' { Visible 'settings' }
     $settings = [SrezDesktop]::Bounds((Get-Window 'settings'))
-    $settingsScale = $settings.Width / 672.0
+    $settingsScale = $settings.Width / 764.0
     Save-View 'settings-capture' $settings
-    [SrezDesktop]::Click($settings.X + 515 * $settingsScale, $settings.Y + 250 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 614 * $settingsScale, $settings.Y + 242 * $settingsScale)
     Wait-Until 'video mode is selected directly' {
         (Get-Content (Join-Path $profileDir 'settings.json') -Raw | ConvertFrom-Json).default_mode -eq 'Video'
     }
-    [SrezDesktop]::Click($settings.X + 348 * $settingsScale, $settings.Y + 250 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 446 * $settingsScale, $settings.Y + 242 * $settingsScale)
     Wait-Until 'screenshot mode is selected directly' {
         (Get-Content (Join-Path $profileDir 'settings.json') -Raw | ConvertFrom-Json).default_mode -eq 'Shot'
     }
-    [SrezDesktop]::Click($settings.X + 176 * $settingsScale, $settings.Y + 82 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 87 * $settingsScale, $settings.Y + 145 * $settingsScale)
     Save-View 'settings-video' $settings
-    [SrezDesktop]::Click($settings.X + 554 * $settingsScale, $settings.Y + 304 * $settingsScale)
+    Test-WindowTheme (Get-Window 'settings') 'settings-video'
+    [SrezDesktop]::Click($settings.X + 707 * $settingsScale, $settings.Y + 296 * $settingsScale)
     Wait-Until 'system sound control on the recording tab persists' {
         $settingsFile = Join-Path $profileDir 'settings.json'
         (Get-Content $settingsFile -Raw | ConvertFrom-Json).sound -eq $true
     }
-    [SrezDesktop]::Click($settings.X + 554 * $settingsScale, $settings.Y + 304 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 707 * $settingsScale, $settings.Y + 296 * $settingsScale)
     Wait-Until 'system sound setting switches back' {
         (Get-Content (Join-Path $profileDir 'settings.json') -Raw | ConvertFrom-Json).sound -eq $false
     }
-    [SrezDesktop]::Click($settings.X + 277 * $settingsScale, $settings.Y + 82 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 87 * $settingsScale, $settings.Y + 185 * $settingsScale)
     Save-View 'settings-windows' $settings
     Message (Get-Window 'settings') 16
     Wait-Until 'settings closes' { !(Visible 'settings') }

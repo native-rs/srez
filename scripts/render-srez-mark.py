@@ -1,5 +1,8 @@
-"""Prepare Windows icon sizes from the approved native. Overview artwork."""
+"""Build the Windows resources from the two Design SVGs. Needs PyMuPDF and Pillow."""
+import io
 from pathlib import Path
+
+import fitz
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -8,28 +11,34 @@ SETUP = ROOT / "srez-setup" / "assets"
 SIZES = [(n, n) for n in (16, 20, 24, 32, 40, 48, 64, 128, 256)]
 
 
+def render(mode):
+    with fitz.open(ROOT / "media" / f"logo-{mode}.svg") as doc:
+        page = doc[0]
+        scale = 512 / page.rect.width
+        px = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=True)
+        return Image.open(io.BytesIO(px.tobytes())).convert("RGBA")
+
+
 def tray(source, status=None):
-    tile = source.crop((24, 24, 488, 488)).resize((456, 456), Image.Resampling.LANCZOS)
-    mask = Image.new("L", tile.size)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, 455, 455), radius=88, fill=255)
-    output = Image.new("RGBA", (512, 512))
-    output.paste(tile, (28, 28), mask)
-    draw = ImageDraw.Draw(output)
+    tile = source.copy()
     if status:
-        draw.ellipse((338, 338, 490, 490), fill="#FBFAF7")
-        draw.ellipse((356, 356, 472, 472), fill="#A82D2A" if status == "record" else "#302A25")
+        draw = ImageDraw.Draw(tile)
+        draw.ellipse((338, 338, 502, 502), fill="#F3F3F3")
+        draw.ellipse((352, 352, 488, 488), fill="#B42318" if status == "record" else "#1A1A1A")
         if status == "update":
-            draw.line(((414, 442), (414, 385)), fill="#FFFFFF", width=11)
-            draw.line(((393, 406), (414, 385), (435, 406)), fill="#FFFFFF", width=11, joint="curve")
-    return output
+            draw.line(((420, 456), (420, 384)), fill="#FFFFFF", width=14)
+            draw.line(((393, 411), (420, 384), (447, 411)), fill="#FFFFFF", width=14, joint="curve")
+    return tile
 
 
 if __name__ == "__main__":
-    with Image.open(ROOT / "media" / "logo.png") as original:
-        mark = original.convert("RGB")
-    small = mark.resize((320, 320), Image.Resampling.LANCZOS)
-    small.save(APP / "settings-cover.png", optimize=True)
-    small.save(SETUP / "cover.png", optimize=True)
+    for mode in ("light", "dark"):
+        mark = render(mode)
+        suffix = "" if mode == "light" else "-dark"
+        for root, name, size in [(APP, "settings-cover", 88), (SETUP, "cover", 68)]:
+            art = mark.resize((size, size), Image.Resampling.LANCZOS)
+            art.save(root / f"{name}{suffix}.png", optimize=True)
+    mark = render("light")
     for status in (None, "update", "record"):
         suffix = f"-{status}" if status else ""
         tray(mark, status).save(APP / f"srez{suffix}.ico", sizes=SIZES)

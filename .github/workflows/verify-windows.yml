@@ -2,7 +2,7 @@ name: Проверка Среза на Windows
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'fix/**', 'candidate/**']
     paths:
       - "srez/**"
       - "srez-ui/**"
@@ -20,6 +20,13 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+      - name: Найти компилятор значков и манифеста Windows
+        shell: pwsh
+        run: |
+          $bin = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
+          $rc = Get-ChildItem "$bin/*/x64/rc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$rc) { throw 'Missing Windows SDK resource compiler' }
+          $rc.DirectoryName >> $env:GITHUB_PATH
       - name: Проверить захват, разметку и экспорт
         run: cargo test --locked --manifest-path srez/Cargo.toml
       - name: Собрать приложение
@@ -29,7 +36,9 @@ jobs:
         run: |
           $msi = Join-Path $env:RUNNER_TEMP 'srez-fixture.msi'
           Invoke-WebRequest -Uri 'https://github.com/svlktv/srez/releases/download/v0.1.11/Srez-0.1.11-x64.msi' -OutFile $msi
+          if ((Get-FileHash $msi).Hash -ne '03dbfb7a8587b0ffb1c9e1eed4c46824b6b6f494a88a0baa2ead9790ec4d2ecc') { throw 'Unexpected MSI fixture' }
           $exe = (Resolve-Path 'srez/target/release/srez.exe').Path
+          if ((Get-Item $exe).VersionInfo.FileVersion -ne (Get-Content release-version -Raw).Trim()) { throw 'Missing or stale version resource' }
           $screenshots = Join-Path $env:RUNNER_TEMP 'srez-windows-preview'
           powershell.exe -STA -NoProfile -File scripts/test-desktop.ps1 -Package $msi -Replacement $exe -Screenshots $screenshots
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -40,3 +49,46 @@ jobs:
           name: srez-windows-preview
           path: ${{ runner.temp }}/srez-windows-preview
           if-no-files-found: ignore
+
+  previews:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Собрать рендер настроек и установки
+        run: |
+          cargo build --locked --manifest-path srez/Cargo.toml
+          cargo build --locked --manifest-path srez-setup/Cargo.toml
+      - name: Проверить состояния в четырёх масштабах
+        run: |
+          set -euo pipefail
+          for theme in light dark; do
+            export SREZ_PREVIEW_THEME="$theme"
+            for scale in 100 125 150 200; do
+              export SREZ_PREVIEW_SCALE="$scale"
+              mkdir -p "previews/$theme/$scale"
+              for tab in capture video windows; do
+                srez/target/debug/srez --settings-preview "previews/$theme/$scale/settings-$tab.png" "$tab"
+              done
+              for state in options update installing done failed; do
+                srez-setup/target/debug/srez-setup --preview "previews/$theme/$scale/setup-$state.png" "$state"
+              done
+            done
+          done
+          python3 - <<'PY'
+          import pathlib, struct
+          files = sorted(pathlib.Path("previews").glob("*/*/*.png"))
+          assert len(files) == 64
+          for path in files:
+              if path.parent.parent.name == "dark":
+                  light = path.parents[2] / "light" / path.parent.name / path.name
+                  assert light.read_bytes() != path.read_bytes(), path
+              scale = int(path.parent.name)
+              size = (764, 440) if path.name.startswith("settings-") else (518, 404)
+              assert struct.unpack(">II", path.read_bytes()[16:24]) == tuple(n*scale//100 for n in size), path
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: srez-ui-scales
+          path: previews/
+          if-no-files-found: error

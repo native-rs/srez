@@ -3,20 +3,12 @@ use std::sync::OnceLock;
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
 
 pub type Rgb = (u8, u8, u8);
-pub const PAPER: Rgb = (252, 251, 249);
-pub const INK: Rgb = (37, 34, 30);
-pub const MUTED: Rgb = (97, 91, 83);
-pub const RULE: Rgb = (221, 216, 208);
-pub const FIELD: Rgb = (248, 246, 242);
-pub const WASH: Rgb = (238, 234, 227);
-pub const ACCENT: Rgb = (48, 43, 38);
-pub const ACCENT_HOVER: Rgb = (72, 64, 56);
-pub const WHITE: Rgb = (255, 255, 255);
-pub const TINT: Rgb = (236, 230, 221);
-pub const DANGER: Rgb = (154, 43, 39);
-pub const DANGER_WASH: Rgb = (249, 235, 231);
-pub const GRAPHITE: Rgb = (35, 33, 30);
-pub const CHANNEL: Rgb = (246, 244, 240);
+mod palette;
+mod theme;
+pub use theme::{current as current_palette, refresh_theme};
+#[cfg(windows)]
+pub use theme::set_dark_mode;
+pub use palette::*;
 
 #[derive(Clone, Copy)]
 pub struct Area(pub i32, pub i32, pub i32, pub i32);
@@ -35,16 +27,62 @@ pub enum Weight {
 pub const REGULAR_FONT: &[u8] = include_bytes!("../assets/fonts/Inter-400Regular.ttf");
 pub const BOLD_FONT: &[u8] = include_bytes!("../assets/fonts/Inter-700Bold.ttf");
 
+#[cfg(windows)]
+fn system_font(weight: Weight) -> Option<FontRef<'static>> {
+    use ab_glyph::VariableFont;
+    static VARIABLE: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+    static REGULAR: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+    static SEMIBOLD: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+    let load = |name: &str| {
+        let root = std::path::PathBuf::from(std::env::var_os("SystemRoot")?);
+        std::fs::read(root.join("Fonts").join(name)).ok()
+    };
+    if let Some(data) = VARIABLE.get_or_init(|| load("SegUIVar.ttf")) {
+        if let Ok(mut font) = FontRef::try_from_slice(data) {
+            let value = match weight {
+                Weight::Regular => 400.,
+                Weight::Medium => 500.,
+                Weight::Demi => 600.,
+            };
+            font.set_variation(b"wght", value);
+            font.set_variation(b"opsz", 14.);
+            return Some(font);
+        }
+    }
+    let bytes = match weight {
+        Weight::Demi => SEMIBOLD.get_or_init(|| load("seguisb.ttf")),
+        _ => REGULAR.get_or_init(|| load("segoeui.ttf")),
+    };
+    FontRef::try_from_slice(bytes.as_deref()?).ok()
+}
+
 fn font(weight: Weight) -> &'static FontRef<'static> {
     static REGULAR: OnceLock<FontRef<'static>> = OnceLock::new();
+    static MEDIUM: OnceLock<FontRef<'static>> = OnceLock::new();
     static BOLD: OnceLock<FontRef<'static>> = OnceLock::new();
     let (slot, bytes) = match weight {
-        Weight::Regular | Weight::Medium => (&REGULAR, REGULAR_FONT),
+        Weight::Regular => (&REGULAR, REGULAR_FONT),
+        Weight::Medium => (&MEDIUM, REGULAR_FONT),
         Weight::Demi => (&BOLD, BOLD_FONT),
     };
-    slot.get_or_init(|| FontRef::try_from_slice(bytes).expect("bundled Inter font"))
+    slot.get_or_init(|| {
+        #[cfg(windows)]
+        if let Some(face) = system_font(weight) {
+            return face;
+        }
+        FontRef::try_from_slice(bytes).expect("bundled Inter font")
+    })
 }
+
+// ab_glyph scales the ascent-to-descent span. Design sizes describe the em square.
+fn font_scale(face: &FontRef<'_>, pixels: f32) -> PxScale {
+    let span = face.height_unscaled();
+    let em = face.units_per_em().unwrap_or(span);
+    PxScale::from(pixels * span / em)
+}
+
 pub struct Canvas {
+    pub palette: Palette,
     image: Pixmap,
     sx: f32,
     sy: f32,
@@ -67,7 +105,12 @@ fn paint(color: Rgb) -> Paint<'static> {
 
 impl Canvas {
     pub fn new(width: u32, height: u32, logical_width: i32, logical_height: i32) -> Option<Self> {
-        Self::with_background(width, height, logical_width, logical_height, PAPER)
+        let palette = theme::current();
+        let mut canvas = Self::with_background(
+            width, height, logical_width, logical_height, palette.paper,
+        )?;
+        canvas.palette = palette;
+        Some(canvas)
     }
 
     pub fn with_background(
@@ -82,6 +125,7 @@ impl Canvas {
         let mut image = Pixmap::new(width, height)?;
         image.fill(rgb(background));
         Some(Self {
+            palette: LIGHT,
             image,
             sx,
             sy,
@@ -108,7 +152,18 @@ impl Canvas {
             .draw_pixmap(0, 0, artwork.as_ref(), &layer, matrix, None);
     }
 
-    pub fn rounded(&mut self, area: Area, radius: f32, fill: Rgb, edge: Option<Rgb>) {
+    // Match the rounded tile used by the tray. Cache the masked bitmap once.
+    pub fn brand_mark(bytes: &[u8]) -> Pixmap {
+        let mut mark = Pixmap::decode_png(bytes).expect("bundled brand mark");
+        let (w, h) = (mark.width(), mark.height());
+        let mut mask = tiny_skia::Mask::new(w, h).expect("brand mask");
+        let path = Self::shape(Area(0, 0, w as i32, h as i32), w as f32 * 0.19);
+        mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
+        mark.apply_mask(&mask);
+        mark
+    }
+
+    fn shape(area: Area, radius: f32) -> tiny_skia::Path {
         let Area(x, y, w, h) = area;
         let (x, y, w, h) = (x as f32, y as f32, w as f32, h as f32);
         let r = radius.min(w / 2.).min(h / 2.);
@@ -124,7 +179,11 @@ impl Canvas {
         path.line_to(x, y + r);
         path.cubic_to(x, y + r - k, x + r - k, y, x + r, y);
         path.close();
-        let path = path.finish().expect("rounded rectangle");
+        path.finish().expect("rounded rectangle")
+    }
+
+    pub fn rounded(&mut self, area: Area, radius: f32, fill: Rgb, edge: Option<Rgb>) {
+        let path = Self::shape(area, radius);
         self.image
             .fill_path(&path, &paint(fill), FillRule::Winding, self.matrix, None);
         if let Some(edge) = edge {
@@ -159,24 +218,40 @@ impl Canvas {
     }
 
     pub fn shorten_path(&self, value: &str, limit: f32, font_size: f32) -> String {
-        let face = font(Weight::Regular).as_scaled(PxScale::from(font_size * self.sy));
+        let regular = font(Weight::Regular);
+        let face = regular.as_scaled(font_scale(regular, font_size * self.sy));
         if measure(&face, value) <= limit * self.sx {
             return value.to_owned();
         }
-        let chars: Vec<char> = value.chars().collect();
-        let leading = chars.len().min(3);
-        let left: String = chars[..leading].iter().collect();
-        for begin in leading..=chars.len() {
-            let tail: String = chars[begin..].iter().collect();
-            let candidate = format!("{left}…{tail}");
-            if measure(&face, &candidate) <= limit * self.sx {
-                return candidate;
-            }
+        // Find a fitting suffix without measuring every remaining long path.
+        let width = limit * self.sx;
+        let left: String = value.chars().take(3).collect();
+        let prefix = format!("{left}…");
+        let available = width - measure(&face, &prefix);
+        if available < 0. {
+            return ellipsis(&face, value, width);
         }
-        "…".into()
+        let mark = face.glyph_id('…');
+        let mut start = value.len();
+        let mut suffix_width = 0.;
+        let mut next = None;
+        for (index, ch) in value.char_indices().rev() {
+            if index < left.len() {
+                break;
+            }
+            let id = face.glyph_id(ch);
+            suffix_width += face.h_advance(id) + next.map_or(0., |right| face.kern(id, right));
+            if suffix_width + face.kern(mark, id) > available {
+                break;
+            }
+            next = Some(id);
+            start = index;
+        }
+        prefix + &value[start..]
     }
     pub fn paragraph(&mut self, area: Area, words: &str, size: f32, color: Rgb) {
-        let face = font(Weight::Regular).as_scaled(PxScale::from(size * self.sy));
+        let regular = font(Weight::Regular);
+        let face = regular.as_scaled(font_scale(regular, size * self.sy));
         let max = area.2 as f32 * self.sx;
         let line_height = (size * 1.52).round() as i32;
         let mut current = String::new();
@@ -225,8 +300,8 @@ impl Canvas {
         color: Rgb,
         align: Align,
     ) {
-        let scale = PxScale::from(size * self.sy);
         let font = font(weight);
+        let scale = font_scale(font, size * self.sy);
         let face = font.as_scaled(scale);
         let (x, y, w, h) = (
             area.0 as f32 * self.sx,

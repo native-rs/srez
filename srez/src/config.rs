@@ -172,9 +172,26 @@ impl Config {
         }
     }
 
+    fn read_settings(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+        use std::io::{Error, ErrorKind, Read};
+        let file = match std::fs::File::open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let mut bytes = Vec::new();
+        const LIMIT: u64 = 1024 * 1024;
+        file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > LIMIT {
+            return Err(Error::new(ErrorKind::InvalidData, "Файл настроек слишком большой."));
+        }
+        Ok(Some(bytes))
+    }
+
     pub fn load(path: &Path) -> Self {
-        let mut config: Self = std::fs::read(path)
+        let mut config: Self = Self::read_settings(path)
             .ok()
+            .flatten()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
         if !config.capture.allowed() {
@@ -220,18 +237,50 @@ impl Config {
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         use std::io::Write;
         use std::sync::atomic::{AtomicU64, Ordering};
+        // A failed load uses defaults for this session. Keep the original file recoverable.
+        let mut output = serde_json::to_value(self)?;
+        if let Some(bytes) = Self::read_settings(path)? {
+            let previous: Self = serde_json::from_slice(&bytes).map_err(|_| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Повреждён settings.json. Сохрани его копию и переименуй файл.",
+                )
+            })?;
+            let document: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&bytes)?;
+            if previous.editing_version > 1
+                || previous.palette_version > 2
+                || document.contains_key("schema_version")
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Настройки другой версии оставлены без изменений.",
+                ));
+            }
+            if let Some(values) = output.as_object_mut() {
+                for (key, value) in document {
+                    values.entry(key).or_insert(value);
+                }
+            }
+        }
+        let bytes = serde_json::to_vec_pretty(&output)?;
+        if bytes.len() > 1024 * 1024 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "Файл настроек слишком большой.",
+            ));
+        }
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let temp = path.with_extension(format!(
             "{}-{}.tmp",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?;
         let result = (|| -> std::io::Result<()> {
-            let mut file = std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&temp)?;
-            file.write_all(&serde_json::to_vec_pretty(self)?)?;
+            file.write_all(&bytes)?;
             file.flush()?;
             drop(file);
             for _ in 0..3 {
@@ -264,6 +313,40 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn saving_after_fallback_preserves_unreadable_or_future_settings() {
+        let dir = std::env::temp_dir().join(format!("srez-invalid-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("settings.json");
+        for original in [
+            "{",
+            r#"{"fps":"broken"}"#,
+            r#"{"schema_version":3}"#,
+            r#"{"editing_version":2}"#,
+            r#"{"palette_version":3}"#,
+        ] {
+            std::fs::write(&file, original).unwrap();
+            assert!(Config::load(&file).save(&file).is_err());
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn saving_keeps_unknown_fields_and_applies_known_changes() {
+        let dir = std::env::temp_dir().join(format!("srez-fields-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("settings.json");
+        std::fs::write(&file, r#"{"fps":30,"extra":{"value":true}}"#).unwrap();
+        let mut settings = Config::load(&file);
+        settings.fps = 60;
+        settings.save(&file).unwrap();
+        let data: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(data["extra"]["value"], true);
+        assert_eq!(data["fps"], 60);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn legacy_settings_keep_the_capture_shortcut() {
         let config: Config = serde_json::from_str("{}").unwrap();

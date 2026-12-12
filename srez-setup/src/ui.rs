@@ -43,6 +43,7 @@ struct Setup {
 thread_local! { static STATE:RefCell<Option<Setup>>=const{RefCell::new(None)}; }
 
 pub fn run() {
+    srez_ui::refresh_theme();
     unsafe {
         let lock = CreateMutexW(null(), 0, wide("Local\\Srez.Setup.0").as_ptr());
         let class = wide("SrezSetupWindow");
@@ -266,6 +267,10 @@ impl Setup {
                 return Some(1);
             }
             WM_TIMER if w == TIMER => self.poll(),
+            WM_SETTINGCHANGE | WM_THEMECHANGED => {
+                srez_ui::refresh_theme();
+                self.redraw();
+            }
             WM_DPICHANGED => {
                 let size = unsafe { &*(l as *const RECT) };
                 let w = size.right - size.left;
