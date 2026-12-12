@@ -424,7 +424,7 @@ fn mux(
     out: &Path,
     seconds: f64,
 ) -> Result<(), String> {
-    let temp = out.with_extension("partial.mp4");
+    let temp = reserve_output(out, "mp4")?;
     let mut command = command(ffmpeg);
     command.args(["-y", "-loglevel", "error", "-i"]).arg(video);
     for track in tracks {
@@ -449,21 +449,47 @@ fn mux(
         .arg(&temp)
         .output();
     match checked(result) {
-        Ok(()) => move_file(&temp, out),
+        Ok(()) => publish_export(&temp, out),
         Err(error) => {
             let _ = std::fs::remove_file(&temp);
             Err(error)
         }
     }
 }
+// FFmpeg overwrites its output, so reserve a unique sibling first. A user's
+// existing "clip.partial.mp4" must never become our scratch file.
+fn reserve_output(to: &Path, extension: &str) -> Result<PathBuf, String> {
+    for _ in 0..16 {
+        let file = to.with_file_name(format!(".{}-{}.{}", name(), std::process::id(), extension));
+        if file == to {
+            continue;
+        }
+        match std::fs::File::create_new(&file) {
+            Ok(_) => return Ok(file),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Err("Не удалось создать временный файл рядом с записью.".into())
+}
+
+fn publish_export(temp: &Path, output: &Path) -> Result<(), String> {
+    // Both files live in the same folder. A failed rename keeps the old output intact.
+    std::fs::rename(temp, output).map_err(|error| {
+        let _ = std::fs::remove_file(temp);
+        error.to_string()
+    })
+}
+
 fn move_file(from: &Path, to: &Path) -> Result<(), String> {
     if std::fs::rename(from, to).is_ok() {
         return Ok(());
     }
-    let temp = to.with_extension("transferring.mp4");
-    std::fs::copy(from, &temp)
-        .and_then(|_| std::fs::rename(&temp, to))
-        .map_err(|e| e.to_string())?;
+    let temp = reserve_output(to, "tmp")?;
+    if let Err(error) = std::fs::copy(from, &temp).and_then(|_| std::fs::rename(&temp, to)) {
+        let _ = std::fs::remove_file(&temp);
+        return Err(error.to_string());
+    }
     let _ = std::fs::remove_file(from);
     Ok(())
 }
@@ -522,7 +548,7 @@ pub fn export(
     thread::spawn(move || {
         let result = (|| {
             let ffmpeg = ffmpeg().ok_or("ffmpeg.exe не найден рядом с утилитой.")?;
-            let temp = output.with_extension(format!("partial.{}", format.extension()));
+            let temp = reserve_output(&output, format.extension())?;
             let mut result = checked(
                 command(&ffmpeg)
                     .args(export::arguments(
@@ -543,9 +569,33 @@ pub fn export(
                 let _ = std::fs::remove_file(&temp);
                 return Err(err);
             }
-            move_file(&temp, &output)?;
+            publish_export(&temp, &output)?;
             Ok(output)
         })();
         let _ = tx.send(Event::Exported(result, copy));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn staging_does_not_replace_a_neighbouring_recording() {
+        let dir = std::env::temp_dir().join(name());
+        std::fs::create_dir(&dir).unwrap();
+        let target = dir.join("Клип.mp4");
+        let other = dir.join("Клип.partial.mp4");
+        std::fs::write(&other, b"keep").unwrap();
+        let temp = reserve_output(&target, "mp4").unwrap();
+        let second = reserve_output(&target, "mp4").unwrap();
+        assert_ne!(temp, second);
+        assert_ne!(other, temp);
+        assert!(!target.exists());
+        std::fs::write(&temp, b"export").unwrap();
+        publish_export(&temp, &target).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"export");
+        assert_eq!(std::fs::read(&other).unwrap(), b"keep");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
