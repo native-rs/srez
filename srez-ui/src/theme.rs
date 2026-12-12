@@ -32,6 +32,12 @@ pub fn refresh_theme() {
 #[cfg(not(windows))]
 pub fn refresh_theme() {}
 
+/// The application can override its palette without making the installer depend on Core.
+#[cfg(windows)]
+pub fn set_dark_mode(dark: bool) {
+    DARK_MODE.store(dark, Ordering::Relaxed);
+}
+
 pub fn current() -> Palette {
     #[cfg(windows)]
     let dark = DARK_MODE.load(Ordering::Relaxed);

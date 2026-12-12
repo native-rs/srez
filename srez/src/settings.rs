@@ -3,8 +3,8 @@ use srez_ui::{Align, Area, Canvas, Weight};
 use std::sync::OnceLock;
 use tiny_skia::Pixmap;
 
-pub const WIDTH: i32 = 672;
-pub const HEIGHT: i32 = 485;
+pub const WIDTH: i32 = 764;
+pub const HEIGHT: i32 = 440;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub enum Section {
@@ -15,14 +15,15 @@ pub enum Section {
 }
 
 const SECTIONS: &[(Section, &str, Area)] = &[
-    (Section::Capture, "Захват", Area(28, 66, 94, 40)),
-    (Section::Video, "Запись", Area(129, 66, 94, 40)),
-    (Section::Windows, "Windows", Area(230, 66, 94, 40)),
+    (Section::Capture, "Захват", Area(10, 87, 154, 36)),
+    (Section::Video, "Запись", Area(10, 127, 154, 36)),
+    (Section::Windows, "Windows", Area(10, 167, 154, 36)),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Control {
     Close,
+    History,
     Tab(Section),
     Capture,
     Pin,
@@ -39,8 +40,8 @@ pub enum Control {
     Update,
 }
 
-const CLOSE: Area = Area(614, 14, 33, 32);
-const UPDATE: Area = Area(446, 410, 201, 34);
+const CLOSE: Area = Area(718, 6, 34, 32);
+const UPDATE: Area = Area(548, 395, 196, 32);
 
 const MODES: &[Mode] = &[Mode::Shot, Mode::Edit, Mode::Video, Mode::Scroll];
 const RATES: &[u32] = &[30, 60];
@@ -72,6 +73,10 @@ const WINDOWS: &[Setting] = &[
 ];
 
 impl Section {
+    pub fn next(self, reverse: bool) -> Self {
+        let i = SECTIONS.iter().position(|v| v.0 == self).unwrap();
+        SECTIONS[(i + if reverse { SECTIONS.len() - 1 } else { 1 }) % SECTIONS.len()].0
+    }
     fn controls(self) -> &'static [Setting] {
         match self {
             Self::Capture => CAPTURE,
@@ -82,13 +87,13 @@ impl Section {
 }
 
 fn row(index: usize) -> Area {
-    Area(28, 125 + index as i32 * 51, 616, 51)
+    Area(196, 107 + index as i32 * 54, 546, 54)
 }
 
 fn mode_choice(area: Area, index: usize) -> Area {
     Area(
         area.0 + area.2 - 336 + index as i32 * 84,
-        area.1 + 9,
+        area.1 + 11,
         80,
         33,
     )
@@ -97,13 +102,18 @@ fn mode_choice(area: Area, index: usize) -> Area {
 fn fps_choice(area: Area, index: usize) -> Area {
     Area(
         area.0 + area.2 - 164 + index as i32 * 82,
-        area.1 + 9,
+        area.1 + 11,
         78,
         33,
     )
 }
 
-pub fn hit(section: Section, x: i32, y: i32) -> Option<Control> {
+const HISTORY: Area = Area(10, 330, 154, 36);
+
+pub fn hit(section: Section, clip: bool, x: i32, y: i32) -> Option<Control> {
+    if clip && HISTORY.contains(x, y) {
+        return Some(Control::History);
+    }
     let fixed = [(CLOSE, Control::Close), (UPDATE, Control::Update)]
         .into_iter()
         .chain(
@@ -137,6 +147,7 @@ pub fn hit(section: Section, x: i32, y: i32) -> Option<Control> {
 
 pub struct View<'a> {
     pub section: Section,
+    pub clip: bool,
     pub config: &'a Config,
     pub capture: Option<Hotkey>,
     pub pin: Option<Hotkey>,
@@ -210,6 +221,7 @@ impl Control {
                 }),
             ),
             Self::Close
+            | Self::History
             | Self::Tab(_)
             | Self::Update
             | Self::ChooseMode(_)
@@ -230,54 +242,168 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
     let mut surface = Canvas::new(w, h, WIDTH, HEIGHT)?;
     let colors = surface.palette;
     let hovered = |control| view.hover == Some(control);
-    static ART: OnceLock<Pixmap> = OnceLock::new();
-    let art =
-        ART.get_or_init(|| Canvas::brand_mark(include_bytes!("../assets/settings-cover.png")));
-    surface.picture(Area(25, 10, 44, 44), art);
+    static LIGHT: OnceLock<Pixmap> = OnceLock::new();
+    static DARK: OnceLock<Pixmap> = OnceLock::new();
+    let art = if colors.paper == srez_ui::DARK.paper {
+        DARK.get_or_init(|| Canvas::brand_mark(include_bytes!("../assets/settings-cover-dark.png")))
+    } else {
+        LIGHT.get_or_init(|| Canvas::brand_mark(include_bytes!("../assets/settings-cover.png")))
+    };
+    surface.rounded(Area(0, 0, WIDTH, 44), 0., colors.field, None);
+    surface.rounded(Area(0, 44, 174, 338), 0., colors.field, None);
+    surface.line(&[(174., 44.), (174., 382.)], colors.rule, 1.);
+    surface.line(&[(0., 44.), (WIDTH as f32, 44.)], colors.rule, 1.);
+    surface.picture(Area(12, 7, 30, 30), art);
     text(
         &mut surface,
-        Area(75, 0, 495, 63),
-        "Настройки Среза",
-        20.,
+        Area(46, 0, 55, 44),
+        "Срез",
+        15.,
         Weight::Demi,
         colors.ink,
     );
+    text(
+        &mut surface,
+        Area(99, 1, 160, 43),
+        "Настройки",
+        13.,
+        Weight::Regular,
+        colors.muted,
+    );
     if hovered(Control::Close) {
-        surface.rounded(CLOSE, 6., colors.wash, None);
+        surface.rounded(CLOSE, 6., colors.danger_wash, None);
     }
-    surface.line(&[(625., 24.), (636., 35.)], colors.muted, 1.4);
-    surface.line(&[(636., 24.), (625., 35.)], colors.muted, 1.4);
-
-    surface.line(&[(28., 106.), (644., 106.)], colors.rule, 1.);
+    let ink = if hovered(Control::Close) {
+        colors.danger
+    } else {
+        colors.ink
+    };
+    surface.line(&[(730., 17.), (740., 27.)], ink, 1.3);
+    surface.line(&[(740., 17.), (730., 27.)], ink, 1.3);
+    text(
+        &mut surface,
+        Area(21, 54, 130, 30),
+        "Разделы",
+        12.,
+        Weight::Regular,
+        colors.muted,
+    );
+    let dark = colors.paper == srez_ui::DARK.paper;
+    let blue = if dark {
+        (125, 186, 255)
+    } else {
+        (55, 109, 175)
+    };
+    let violet = if dark {
+        (188, 162, 255)
+    } else {
+        (119, 78, 196)
+    };
+    let green = if dark {
+        (102, 211, 183)
+    } else {
+        (20, 131, 112)
+    };
     for &(section, title, area) in SECTIONS {
         let active = section == view.section;
-        if active {
-            surface.rounded(Area(area.0, area.1, area.2, 33), 6., colors.tint, None);
-        } else if hovered(Control::Tab(section)) {
-            surface.rounded(Area(area.0, area.1, area.2, 33), 6., colors.wash, None);
-        }
-        surface.text(
-            Area(area.0, area.1, area.2, 33),
-            title,
-            13.,
-            if active {
-                Weight::Demi
-            } else {
-                Weight::Regular
-            },
-            if active { colors.accent } else { colors.muted },
-            Align::Center,
-        );
-        if active {
+        if active || hovered(Control::Tab(section)) {
             surface.rounded(
-                Area(area.0 + 4, area.1 + 8, 3, 16),
-                1.5,
-                colors.accent,
+                area,
+                6.,
+                if active { colors.tint } else { colors.paper },
                 None,
             );
         }
+        let y = area.1 + 10;
+        let f = y as f32;
+        match section {
+            Section::Capture => {
+                for (x, a, dx, dy) in [
+                    (22., f + 1., 4., 4.),
+                    (36., f + 1., -4., 4.),
+                    (22., f + 15., 4., -4.),
+                    (36., f + 15., -4., -4.),
+                ] {
+                    surface.line(&[(x + dx, a), (x, a), (x, a + dy)], blue, 1.4);
+                }
+                surface.rounded(Area(26, y + 5, 6, 6), 3., blue, None);
+            }
+            Section::Video => {
+                surface.rounded(
+                    Area(21, y + 3, 11, 10),
+                    2.,
+                    if active {
+                        colors.tint
+                    } else if hovered(Control::Tab(section)) {
+                        colors.paper
+                    } else {
+                        colors.field
+                    },
+                    Some(violet),
+                );
+                surface.line(
+                    &[(32., f + 6.), (37., f + 3.), (37., f + 13.), (32., f + 10.)],
+                    violet,
+                    1.25,
+                );
+            }
+            Section::Windows => {
+                for dx in [0, 8] {
+                    for dy in [0, 8] {
+                        surface.rounded(Area(22 + dx, y + 1 + dy, 6, 6), 0.7, green, None);
+                    }
+                }
+            }
+        }
+        text(
+            &mut surface,
+            Area(49, area.1, 110, 36),
+            title,
+            13.,
+            if active {
+                Weight::Medium
+            } else {
+                Weight::Regular
+            },
+            colors.ink,
+        );
     }
-
+    if view.clip {
+        if hovered(Control::History) {
+            surface.rounded(HISTORY, 6., colors.paper, None);
+        }
+        surface.line(&[(20., 315.), (154., 315.)], colors.rule, 1.);
+        surface.rounded(Area(23, 342, 12, 14), 2., colors.field, Some(blue));
+        surface.rounded(Area(26, 340, 6, 4), 1.5, colors.field, Some(blue));
+        text(
+            &mut surface,
+            Area(49, 330, 92, 36),
+            "История Clip",
+            13.,
+            Weight::Regular,
+            colors.ink,
+        );
+        surface.line(&[(141., 352.), (149., 344.)], colors.muted, 1.2);
+        surface.line(
+            &[(142., 344.), (149., 344.), (149., 351.)],
+            colors.muted,
+            1.2,
+        );
+    }
+    let title = match view.section {
+        Section::Capture => "Захват экрана",
+        Section::Video => "Запись видео",
+        Section::Windows => "Интеграция с Windows",
+    };
+    text(
+        &mut surface,
+        Area(198, 53, 420, 48),
+        title,
+        18.,
+        Weight::Demi,
+        colors.ink,
+    );
+    surface.line(&[(196., 107.), (742., 107.)], colors.rule, 1.);
     for (index, &setting) in view.section.controls().iter().enumerate() {
         let area = row(index);
         let Area(x, y, w, h) = area;
@@ -285,9 +411,9 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
             Setting::Mode => {
                 text(
                     &mut surface,
-                    Area(x, y, 250, h),
+                    Area(x + 2, y, 196, h),
                     "Начальный режим",
-                    14.,
+                    13.,
                     Weight::Medium,
                     colors.ink,
                 );
@@ -304,9 +430,9 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
             Setting::Fps => {
                 text(
                     &mut surface,
-                    Area(x, y, 250, h),
+                    Area(x + 2, y, 196, h),
                     "Частота кадров",
-                    14.,
+                    13.,
                     Weight::Medium,
                     colors.ink,
                 );
@@ -343,16 +469,16 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         if let Some(detail) = detail {
             text(
                 &mut surface,
-                Area(x + 2, y + 3, 428, 24),
+                Area(x + 2, y + 3, 350, 24),
                 heading,
-                14.,
+                13.,
                 Weight::Medium,
                 colors.ink,
             );
-            let detail = surface.shorten_path(detail, 423., 12.);
+            let detail = surface.shorten_path(detail, 345., 12.);
             text(
                 &mut surface,
-                Area(x + 2, y + 25, 428, 20),
+                Area(x + 2, y + 25, 350, 20),
                 &detail,
                 12.,
                 Weight::Regular,
@@ -361,9 +487,9 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         } else {
             text(
                 &mut surface,
-                Area(x + 2, y, 428, h),
+                Area(x + 2, y, 350, h),
                 heading,
-                14.,
+                13.,
                 Weight::Medium,
                 colors.ink,
             );
@@ -381,9 +507,9 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
                 );
             }
             Value::Switch(active) => {
-                let left = x + w - 48;
+                let left = x + w - 40;
                 surface.rounded(
-                    Area(left, y + 14, 44, 22),
+                    Area(left, y + 17, 36, 20),
                     11.,
                     if active {
                         colors.accent
@@ -395,7 +521,7 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
                     (!active).then_some(colors.muted),
                 );
                 surface.rounded(
-                    Area(left + if active { 25 } else { 3 }, y + 17, 16, 16),
+                    Area(left + if active { 19 } else { 3 }, y + 20, 14, 14),
                     8.,
                     if active { colors.white } else { colors.muted },
                     None,
@@ -404,16 +530,28 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         }
     }
 
-    surface.rounded(Area(0, 400, WIDTH, 85), 0., colors.field, None);
-    surface.line(&[(0., 400.), (672., 400.)], colors.rule, 1.);
-    text(
-        &mut surface,
-        Area(28, 410, 388, 34),
-        &format!("Срез {} · native.", view.version),
-        12.,
-        Weight::Medium,
-        colors.muted,
-    );
+    surface.rounded(Area(0, 382, WIDTH, 58), 0., colors.field, None);
+    surface.line(&[(0., 382.), (WIDTH as f32, 382.)], colors.rule, 1.);
+    if view.status.is_empty() {
+        text(
+            &mut surface,
+            Area(21, 382, 147, 58),
+            &format!("Срез {}", view.version),
+            12.,
+            Weight::Regular,
+            colors.muted,
+        );
+        text(
+            &mut surface,
+            Area(198, 382, 345, 58),
+            "Ctrl + Tab    Сменить раздел",
+            12.,
+            Weight::Regular,
+            colors.muted,
+        );
+    } else {
+        surface.paragraph(Area(20, 387, 515, 48), view.status, 12., colors.muted);
+    }
     button(
         &mut surface,
         UPDATE,
@@ -421,9 +559,6 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         hovered(Control::Update),
         false,
     );
-    if !view.status.is_empty() {
-        surface.paragraph(Area(28, 447, 615, 36), view.status, 12., colors.muted);
-    }
     Some(surface.finish())
 }
 
@@ -445,7 +580,7 @@ fn choice(surface: &mut Canvas, area: Area, label: &str, active: bool, hover: bo
             area,
             6.,
             if active { colors.tint } else { colors.wash },
-            active.then_some(colors.accent),
+            None,
         );
     }
     surface.text(
@@ -499,6 +634,7 @@ pub fn preview(path: &std::path::Path, section: Section) -> Result<(), Box<dyn s
     };
     let view = View {
         section,
+        clip: true,
         config: &config,
         capture: Some(config.capture),
         pin: config.pin,
@@ -529,6 +665,40 @@ pub fn preview(path: &std::path::Path, section: Section) -> Result<(), Box<dyn s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sidebar_and_control_hit_targets() {
+        for &(tab, _, Area(x, y, w, h)) in SECTIONS {
+            assert!(hit(tab, false, x + w / 2, y + h / 2) == Some(Control::Tab(tab)));
+            assert!(tab.next(false).next(true) == tab);
+            assert!(hit(tab, true, 25, 349) == Some(Control::History));
+            assert!(hit(tab, false, 25, 349).is_none());
+            for (i, &item) in tab.controls().iter().enumerate() {
+                let a = row(i);
+                match item {
+                    Setting::Mode => {
+                        for (k, &m) in MODES.iter().enumerate() {
+                            assert!(
+                                hit(tab, false, mode_choice(a, k).0 + 4, a.1 + 20)
+                                    == Some(Control::ChooseMode(m))
+                            );
+                        }
+                    }
+                    Setting::Fps => {
+                        for (k, &fps) in RATES.iter().enumerate() {
+                            assert!(
+                                hit(tab, false, fps_choice(a, k).0 + 4, a.1 + 20)
+                                    == Some(Control::ChooseFps(fps))
+                            );
+                        }
+                    }
+                    Setting::Control(c) => {
+                        assert!(hit(tab, false, a.0 + a.2 - 15, a.1 + 25) == Some(c))
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn long_paths_keep_the_drive_and_filename() {

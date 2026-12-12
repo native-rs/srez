@@ -84,7 +84,7 @@ jobs:
                   light = path.parents[2] / "light" / path.parent.name / path.name
                   assert light.read_bytes() != path.read_bytes(), path
               scale = int(path.parent.name)
-              size = (672, 485) if path.name.startswith("settings-") else (518, 404)
+              size = (764, 440) if path.name.startswith("settings-") else (518, 404)
               assert struct.unpack(">II", path.read_bytes()[16:24]) == tuple(n*scale//100 for n in size), path
           PY
       - uses: actions/upload-artifact@v4

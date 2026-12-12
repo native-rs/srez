@@ -1,7 +1,6 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
 use crate::ui::{Button, Icon, Style, ToolGroup};
-use srez_ui::{CHANNEL, DANGER, RULE, WASH};
 use windows_sys::Win32::Graphics::Gdi::HDC;
 
 const CAPTURE_WIDTH: i32 = 544;
@@ -382,6 +381,7 @@ impl App {
     pub(super) fn settings_action(&self, p: Point, area: Rect) -> Option<crate::settings::Control> {
         crate::settings::hit(
             self.settings_section,
+            self.clip_available,
             p.x * crate::settings::WIDTH / area.w.max(1),
             p.y * crate::settings::HEIGHT / area.h.max(1),
         )
@@ -535,6 +535,7 @@ impl App {
     }
 
     pub(super) fn draw(&self, hwnd: HWND) {
+        let colors = srez_ui::current_palette();
         paint(hwnd, |dc, dirty| {
             if hwnd == self.overlay {
                 if let Some(view) = self.selection.as_ref() {
@@ -550,7 +551,7 @@ impl App {
                     let area = window_area(hwnd);
                     let edge = record.region.inset(-3).intersect(area);
                     if edge.w > 0 && edge.h > 0 {
-                        fill(dc, edge.offset(-area.x, -area.y), DANGER);
+                        fill(dc, edge.offset(-area.x, -area.y), colors.danger);
                     }
                 }
             } else if hwnd == self.preview_win {
@@ -562,8 +563,8 @@ impl App {
                     self.paint_palette(dc, input, palette);
                     return;
                 }
-                fill(dc, client(hwnd), PANEL);
-                outline(dc, client(hwnd), LINE, 1);
+                fill(dc, client(hwnd), colors.paper);
+                outline(dc, client(hwnd), colors.rule, 1);
                 let caption = match input.kind {
                     InputKind::Folder => "Папка экспорта",
                     InputKind::Color => unreachable!(),
@@ -575,10 +576,10 @@ impl App {
                     caption,
                     s(19),
                     true,
-                    TEXT,
+                    colors.ink,
                     false,
                 );
-                fill(dc, Rect::new(0, s(96), s(464), 1), RULE);
+                fill(dc, Rect::new(0, s(96), s(464), 1), colors.rule);
                 for button in self.input_layout() {
                     button.paint(dc, self.hover, input.scale);
                 }
@@ -589,49 +590,49 @@ impl App {
     }
 
     fn paint_palette(&self, dc: HDC, input: &Input, palette: &ColorInput) {
-        use srez_ui::{ACCENT, INK, MUTED, PAPER, RULE};
+        let colors = srez_ui::current_palette();
         let s = |number| ui::scale(input.scale, number);
         let r = |x, y, w, h| Rect::new(s(x), s(y), s(w), s(h));
-        fill(dc, client(input.hwnd), PAPER);
-        outline(dc, client(input.hwnd), RULE, 1);
-        fill(dc, r(0, 47, palette::WIDTH, 1), RULE);
+        fill(dc, client(input.hwnd), colors.paper);
+        outline(dc, client(input.hwnd), colors.rule, 1);
+        fill(dc, r(0, 47, palette::WIDTH, 1), colors.rule);
         label(
             dc,
             r(18, 5, 284, 40),
             "Цвет разметки",
             s(21),
             true,
-            INK,
+            colors.ink,
             false,
         );
-        round(dc, r(18, 279, 38, 32), s(6), palette.picker.color(), RULE);
+        round(dc, r(18, 279, 38, 32), s(6), palette.picker.color(), colors.rule);
         label(
             dc,
             r(66, 279, 122, 32),
             "Выбранный цвет",
             s(12),
             false,
-            MUTED,
+            colors.muted,
             false,
         );
-        fill(dc, r(0, 317, palette::WIDTH, 1), RULE);
+        fill(dc, r(0, 317, palette::WIDTH, 1), colors.rule);
         for (surface, frame) in [
             (Surface::Plane, &palette.plane),
             (Surface::Hue, &palette.hues),
         ] {
             let rect = input.palette_region(surface);
             blit(dc, frame, rect);
-            outline(dc, rect.inset(-1), RULE, 1);
+            outline(dc, rect.inset(-1), colors.rule, 1);
             let p = palette.picker.cursor(surface, rect);
             let cursor = if surface == Surface::Plane {
                 Rect::new(p.x - s(6), p.y - s(6), s(12), s(12))
             } else {
                 Rect::new(p.x - s(4), rect.y - s(3), s(8), rect.h + s(6))
             };
-            round(dc, cursor, s(3), (255, 255, 255), INK);
+            round(dc, cursor, s(3), (255, 255, 255), colors.ink);
             fill(dc, cursor.inset(s(3)), palette.picker.color());
         }
-        label(dc, r(187, 279, 33, 32), "HEX", s(12), true, MUTED, false);
+        label(dc, r(187, 279, 33, 32), "HEX", s(12), true, colors.muted, false);
         if palette.invalid_hex {
             label(
                 dc,
@@ -639,7 +640,7 @@ impl App {
                 "Нужен #RRGGBB",
                 s(11),
                 false,
-                ACCENT,
+                colors.accent,
                 false,
             );
         }
@@ -649,6 +650,7 @@ impl App {
     }
 
     fn paint_overlay(&self, dc: HDC, sel: &Selection, dirty: Rect) {
+        let colors = srez_ui::current_palette();
         let sf = sel.scale;
         let s = |x| ui::scale(sf, x);
         let area = sel.shot.bounds();
@@ -675,7 +677,7 @@ impl App {
         }
         if target.w > 1 && target.h > 1 {
             outline(dc, target.inset(-s(1).max(1)), BACK, s(2).max(1));
-            outline(dc, target, ACCENT, s(1).max(1));
+            outline(dc, target, colors.accent, s(1).max(1));
             if let Some(mark) = sel.drawing.as_ref() {
                 draw_mark_preview(dc, mark, sel, dirty);
             }
@@ -685,7 +687,7 @@ impl App {
                 .filter(|&i| shape.is_none_or(|(index, _)| i != index))
                 .and_then(|i| sel.edits.get(i))
             {
-                outline(dc, sel.project_rect(*r).inset(-1), ACCENT, 1);
+                outline(dc, sel.project_rect(*r).inset(-1), colors.accent, 1);
             }
             if sel.pin_target.is_none()
                 && sel.anchor.is_none()
@@ -755,14 +757,14 @@ impl App {
                 };
                 let tag = Rect::new(x, y, w, s(24));
                 if area.intersect(tag) == tag {
-                    round(dc, tag, s(6), PANEL, LINE);
+                    round(dc, tag, s(6), colors.paper, colors.rule);
                     label(
                         dc,
                         tag,
                         &format!("{} × {} px", target.w, target.h),
                         s(12),
                         true,
-                        TEXT,
+                        colors.ink,
                         true,
                     );
                 }
@@ -780,12 +782,12 @@ impl App {
         let (_, bounds, sf) = self.overlay_position(sel);
         let s = |x| ui::scale(sf, x);
         let menu = Self::editor_popover(sel, panel, bounds, sf);
-        round(dc, panel, s(10), PANEL, LINE);
+        round(dc, panel, s(8), colors.paper, colors.rule);
         let divider = |x| {
             fill(
                 dc,
                 Rect::new(panel.x + s(x), panel.y + s(12), 1, s(28)),
-                LINE,
+                colors.rule,
             )
         };
         divider(33);
@@ -797,11 +799,11 @@ impl App {
             fill(
                 dc,
                 Rect::new(panel.x + s(10), panel.y + s(50), panel.w - s(20), 1),
-                LINE,
+                colors.rule,
             );
         }
         if let Some((popover, kind)) = menu {
-            round(dc, popover, s(9), PANEL, LINE);
+            round(dc, popover, s(8), colors.paper, colors.rule);
             let name = match kind {
                 EditorMenu::Tools(group) => group.label(),
                 EditorMenu::Appearance => "Цвет и толщина",
@@ -812,7 +814,7 @@ impl App {
                 popover.w - s(28),
                 s(24),
             );
-            label(dc, heading, name, s(12), true, MUTED, false);
+            label(dc, heading, name, s(12), true, colors.muted, false);
         }
         for button in &buttons {
             if !matches!(button.action, Action::StrokeWidth | Action::BlurStrength) {
@@ -823,7 +825,7 @@ impl App {
             fill(
                 dc,
                 Rect::new(panel.x + s(12), panel.y + s(95), panel.w - s(24), 1),
-                LINE,
+                colors.rule,
             );
             if sel.area_ready() {
                 label(
@@ -832,13 +834,13 @@ impl App {
                     &format!("{} × {} px", target.w & !1, target.h & !1),
                     s(12),
                     false,
-                    MUTED,
+                    colors.muted,
                     false,
                 );
             } else {
                 let unavailable = Rect::new(panel.x + s(393), panel.y + s(101), s(139), s(35));
-                round(dc, unavailable, s(10), CHANNEL, LINE);
-                label(dc, unavailable, "Выдели область", s(12), false, MUTED, true);
+                round(dc, unavailable, s(10), colors.channel, colors.rule);
+                label(dc, unavailable, "Выдели область", s(12), false, colors.muted, true);
             }
         }
         if sel.mode == Mode::Scroll && !sel.editing() {
@@ -853,7 +855,7 @@ impl App {
                 help,
                 s(13),
                 false,
-                MUTED,
+                colors.muted,
                 false,
             );
         }
@@ -894,12 +896,13 @@ impl App {
                 (panel.y - s(35)).max(bounds.y)
             };
             let bubble = Rect::new(panel.x + (panel.w - s(204)) / 2, y, s(204), s(28));
-            round(dc, bubble, s(6), PANEL, LINE);
-            label(dc, bubble, caption, s(12), false, TEXT, true);
+            round(dc, bubble, s(6), colors.paper, colors.rule);
+            label(dc, bubble, caption, s(12), false, colors.ink, true);
         }
     }
 
     fn paint_appearance(dc: HDC, sel: &Selection, popover: Rect, sf: f32) {
+        let colors = srez_ui::current_palette();
         let s = |x| ui::scale(sf, x);
         if let Some(index) = capture::COLORS.iter().position(|color| *color == sel.color) {
             outline(
@@ -910,7 +913,7 @@ impl App {
                     s(25),
                     s(25),
                 ),
-                ACCENT,
+                colors.accent,
                 1,
             );
         }
@@ -927,7 +930,7 @@ impl App {
         ] {
             if let Some(track) = Self::editor_slider(sel.tool, popover, sf, action) {
                 let title = Rect::new(popover.x + s(13), track.y, s(99), track.h);
-                label(dc, title, name, s(12), false, TEXT, false);
+                label(dc, title, name, s(12), false, colors.ink, false);
                 ui::slider(dc, track, (value - min) as f64 / (max - min) as f64, sf);
                 label(
                     dc,
@@ -935,7 +938,7 @@ impl App {
                     &format!("{} px", value),
                     s(11),
                     false,
-                    MUTED,
+                    colors.muted,
                     false,
                 );
             }
@@ -946,6 +949,7 @@ impl App {
         use crate::settings::{self, View};
         let view = View {
             section: self.settings_section,
+            clip: self.clip_available,
             config: &self.config,
             capture: self.capture_hotkey,
             pin: self.pin_hotkey,
@@ -965,18 +969,19 @@ impl App {
     }
 
     fn paint_recorder(&self, dc: HDC, area: Rect) {
+        let colors = srez_ui::current_palette();
         let sf = self.bar_scale;
         let s = |x| ui::scale(sf, x);
         if let Some(scroll) = &self.scroll {
-            round(dc, area.inset(1), s(10), PANEL, LINE);
-            fill(dc, Rect::new(s(15), s(42), area.w - s(30), 1), LINE);
+            round(dc, area.inset(1), s(8), colors.paper, colors.rule);
+            fill(dc, Rect::new(s(15), s(42), area.w - s(30), 1), colors.rule);
             label(
                 dc,
                 Rect::new(s(15), s(9), s(430), s(29)),
                 scroll.status,
                 s(13),
                 true,
-                TEXT,
+                colors.ink,
                 false,
             );
             let dimensions = format!("{} × {}", scroll.frames.width(), scroll.frames.height());
@@ -986,7 +991,7 @@ impl App {
                 &dimensions,
                 s(11),
                 false,
-                MUTED,
+                colors.muted,
                 true,
             );
             for button in self.record_layout() {
@@ -997,13 +1002,13 @@ impl App {
         let Some(rec) = self.record.as_ref() else {
             return;
         };
-        round(dc, area.inset(1), s(10), PANEL, LINE);
-        fill(dc, Rect::new(s(103), s(12), 1, s(26)), RULE);
+        round(dc, area.inset(1), s(8), colors.paper, colors.rule);
+        fill(dc, Rect::new(s(103), s(12), 1, s(26)), colors.rule);
         let dot = Rect::new(s(14), s(21), s(8), s(8));
         let color = if rec.started.is_some() && !rec.stopping {
-            DANGER
+            colors.danger
         } else {
-            MUTED
+            colors.muted
         };
         round(dc, dot, s(4), color, color);
         let token = if rec.stopping {
@@ -1020,7 +1025,7 @@ impl App {
             &token,
             s(13),
             true,
-            TEXT,
+            colors.ink,
             false,
         );
         for button in self.record_layout() {
@@ -1029,28 +1034,28 @@ impl App {
     }
 
     fn paint_preview(&self, dc: HDC, area: Rect) {
+        let colors = srez_ui::current_palette();
         let sf = self.preview_scale;
         let s = |x| ui::scale(sf, x);
         let r = |x, y, w, h| Rect::new(s(x), s(y), s(w), s(h));
         let Some(view) = self.preview.as_ref() else {
             return;
         };
-        use srez_ui::{FIELD, TINT, WHITE};
-        fill(dc, area, PANEL);
-        outline(dc, area, RULE, 1);
+        fill(dc, area, colors.paper);
+        outline(dc, area, colors.rule, 1);
         label(
             dc,
             r(21, 6, 630, 48),
             "Экспорт записи",
             s(23),
             true,
-            TEXT,
+            colors.ink,
             false,
         );
-        fill(dc, r(0, 55, PREVIEW_WIDTH, 1), RULE);
+        fill(dc, r(0, 55, PREVIEW_WIDTH, 1), colors.rule);
 
         let picture = r(21, 68, 676, 235);
-        round(dc, picture, s(8), FIELD, RULE);
+        round(dc, picture, s(8), colors.field, colors.rule);
         if let Some(poster) = view.poster.as_ref() {
             let factor = (f64::from(picture.w - s(12)) / f64::from(poster.w))
                 .min(f64::from(picture.h - s(12)) / f64::from(poster.h));
@@ -1074,7 +1079,7 @@ impl App {
                 },
                 s(13),
                 false,
-                MUTED,
+                colors.muted,
                 true,
             );
         }
@@ -1089,7 +1094,7 @@ impl App {
             "Фрагмент записи",
             s(13),
             true,
-            TEXT,
+            colors.ink,
             false,
         );
         let times = format!(
@@ -1097,21 +1102,21 @@ impl App {
             stamp(view.clip.from, true),
             stamp(view.clip.to, true)
         );
-        label(dc, r(563, 313, 134, 23), &times, s(12), false, MUTED, true);
+        label(dc, r(563, 313, 134, 23), &times, s(12), false, colors.muted, true);
         round(
             dc,
             Rect::new(bar.x, middle - s(4), bar.w, s(8)),
             s(4),
-            WASH,
-            RULE,
+            colors.wash,
+            colors.rule,
         );
         if b > a {
             round(
                 dc,
                 Rect::new(a, middle - s(4), b - a, s(8)),
                 s(4),
-                TINT,
-                ACCENT,
+                colors.tint,
+                colors.accent,
             );
         }
         for x in [a, b] {
@@ -1119,10 +1124,10 @@ impl App {
                 dc,
                 Rect::new(x - s(5), middle - s(11), s(10), s(22)),
                 s(4),
-                WHITE,
-                ACCENT,
+                colors.white,
+                colors.accent,
             );
-            fill(dc, Rect::new(x, middle - s(5), 1, s(10)), ACCENT);
+            fill(dc, Rect::new(x, middle - s(5), 1, s(10)), colors.accent);
         }
         let profile = view.profile();
         let meta = format!(
@@ -1132,23 +1137,23 @@ impl App {
             profile.fps,
             stamp(view.clip.duration(), true)
         );
-        label(dc, r(454, 390, 243, 30), &meta, s(12), false, MUTED, true);
+        label(dc, r(454, 390, 243, 30), &meta, s(12), false, colors.muted, true);
 
-        fill(dc, r(21, 435, 676, 1), RULE);
-        label(dc, r(22, 451, 83, 31), "Формат", s(13), true, TEXT, false);
+        fill(dc, r(21, 435, 676, 1), colors.rule);
+        label(dc, r(22, 451, 83, 31), "Формат", s(13), true, colors.ink, false);
         label(
             dc,
             r(268, 451, 88, 31),
             "Качество",
             s(13),
             true,
-            TEXT,
+            colors.ink,
             false,
         );
-        round(dc, r(109, 448, 128, 37), s(7), FIELD, RULE);
-        round(dc, r(359, 448, 318, 37), s(7), FIELD, RULE);
-        fill(dc, r(0, 511, PREVIEW_WIDTH, PREVIEW_HEIGHT - 511), FIELD);
-        fill(dc, r(0, 511, PREVIEW_WIDTH, 1), RULE);
+        round(dc, r(109, 448, 128, 37), s(7), colors.field, colors.rule);
+        round(dc, r(359, 448, 318, 37), s(7), colors.field, colors.rule);
+        fill(dc, r(0, 511, PREVIEW_WIDTH, PREVIEW_HEIGHT - 511), colors.field);
+        fill(dc, r(0, 511, PREVIEW_WIDTH, 1), colors.rule);
         let status = if !view.status.is_empty() {
             view.status.as_str()
         } else {
@@ -1163,7 +1168,7 @@ impl App {
             status,
             s(12),
             false,
-            if view.busy { ACCENT } else { MUTED },
+            if view.busy { colors.accent } else { colors.muted },
             false,
         );
         for button in buttons {
