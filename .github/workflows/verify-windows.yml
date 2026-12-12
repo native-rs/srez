@@ -20,6 +20,13 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+      - name: Найти компилятор значков и манифеста Windows
+        shell: pwsh
+        run: |
+          $bin = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
+          $rc = Get-ChildItem "$bin/*/x64/rc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$rc) { throw 'Missing Windows SDK resource compiler' }
+          $rc.DirectoryName >> $env:GITHUB_PATH
       - name: Проверить захват, разметку и экспорт
         run: cargo test --locked --manifest-path srez/Cargo.toml
       - name: Собрать приложение
@@ -31,6 +38,7 @@ jobs:
           Invoke-WebRequest -Uri 'https://github.com/svlktv/srez/releases/download/v0.1.11/Srez-0.1.11-x64.msi' -OutFile $msi
           if ((Get-FileHash $msi).Hash -ne '03dbfb7a8587b0ffb1c9e1eed4c46824b6b6f494a88a0baa2ead9790ec4d2ecc') { throw 'Unexpected MSI fixture' }
           $exe = (Resolve-Path 'srez/target/release/srez.exe').Path
+          if ((Get-Item $exe).VersionInfo.FileVersion -ne (Get-Content release-version -Raw).Trim()) { throw 'Missing or stale version resource' }
           $screenshots = Join-Path $env:RUNNER_TEMP 'srez-windows-preview'
           powershell.exe -STA -NoProfile -File scripts/test-desktop.ps1 -Package $msi -Replacement $exe -Screenshots $screenshots
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

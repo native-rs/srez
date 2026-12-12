@@ -72,6 +72,13 @@ fn font(weight: Weight) -> &'static FontRef<'static> {
     })
 }
 
+// ab_glyph scales the ascent-to-descent span. Design sizes describe the em square.
+fn font_scale(face: &FontRef<'_>, pixels: f32) -> PxScale {
+    let span = face.height_unscaled();
+    let em = face.units_per_em().unwrap_or(span);
+    PxScale::from(pixels * span / em)
+}
+
 pub struct Canvas {
     pub palette: Palette,
     image: Pixmap,
@@ -209,7 +216,8 @@ impl Canvas {
     }
 
     pub fn shorten_path(&self, value: &str, limit: f32, font_size: f32) -> String {
-        let face = font(Weight::Regular).as_scaled(PxScale::from(font_size * self.sy));
+        let regular = font(Weight::Regular);
+        let face = regular.as_scaled(font_scale(regular, font_size * self.sy));
         if measure(&face, value) <= limit * self.sx {
             return value.to_owned();
         }
@@ -240,7 +248,8 @@ impl Canvas {
         prefix + &value[start..]
     }
     pub fn paragraph(&mut self, area: Area, words: &str, size: f32, color: Rgb) {
-        let face = font(Weight::Regular).as_scaled(PxScale::from(size * self.sy));
+        let regular = font(Weight::Regular);
+        let face = regular.as_scaled(font_scale(regular, size * self.sy));
         let max = area.2 as f32 * self.sx;
         let line_height = (size * 1.52).round() as i32;
         let mut current = String::new();
@@ -289,8 +298,8 @@ impl Canvas {
         color: Rgb,
         align: Align,
     ) {
-        let scale = PxScale::from(size * self.sy);
         let font = font(weight);
+        let scale = font_scale(font, size * self.sy);
         let face = font.as_scaled(scale);
         let (x, y, w, h) = (
             area.0 as f32 * self.sx,

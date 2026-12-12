@@ -97,6 +97,15 @@ public static class SrezDesktop
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string name);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out R rect);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    private static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, UIntPtr w, string value,
+        uint flags, uint timeout, out UIntPtr result);
+    public static void NotifyTheme(IntPtr window)
+    {
+        UIntPtr result;
+        if (SendMessageTimeoutW(window, 0x001A, UIntPtr.Zero, "ImmersiveColorSet", 2, 5000, out result) == IntPtr.Zero)
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    }
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, UIntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr owner);
@@ -215,7 +224,7 @@ function Test-WindowTheme([IntPtr]$Handle, [string]$Name) {
     try {
         foreach ($mode in @(0,1)) {
             New-ItemProperty $key -Name $property -Value $mode -PropertyType DWord -Force | Out-Null
-            Message $Handle 26
+            [SrezDesktop]::NotifyTheme($Handle)
             $value = if ($mode) { 255 } else { 28 }
             $theme = if ($mode) { 'light' } else { 'dark' }
             Wait-Until "$Name switches to $theme" {
@@ -228,7 +237,7 @@ function Test-WindowTheme([IntPtr]$Handle, [string]$Name) {
     } finally {
         if ($null -eq $old) { Remove-ItemProperty $key $property -ErrorAction SilentlyContinue }
         else { New-ItemProperty $key -Name $property -Value $old -PropertyType DWord -Force | Out-Null }
-        Message $Handle 26
+        [SrezDesktop]::NotifyTheme($Handle)
     }
 }
 function Test-SetupWindow {
