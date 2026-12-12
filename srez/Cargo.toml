@@ -1,10 +1,11 @@
 [package]
 name = "srez"
-version = "0.1.13"
+version = "0.1.16"
 edition = "2024"
 rust-version = "1.87"
 
 [dependencies]
+native-contracts = { path = "../vendor/native-contracts" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 png = "0.17"
@@ -25,3 +26,6 @@ windows-sys = { version = "0.61", features = [
 lto = "thin"
 strip = true
 codegen-units = 1
+
+[features]
+hub-preview = []

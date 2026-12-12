@@ -21,7 +21,7 @@ jobs:
         id: packages
         with:
           path: dist/
-          key: candidate-x64-${{ hashFiles('srez/**', 'srez-ui/**', 'srez-setup/**', 'release-version', 'release-revision', 'scripts/build-*.sh') }}
+          key: candidate-x64-${{ hashFiles('vendor/**', 'srez/**', 'srez-ui/**', 'srez-setup/**', 'release-version', 'release-revision', 'scripts/build-*.sh') }}
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends msitools wixl nasm
         if: steps.packages.outputs.cache-hit != 'true'
       - run: ./scripts/build-release.sh
