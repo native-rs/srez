@@ -1,0 +1,85 @@
+name: Srez candidate
+on:
+  push:
+    branches: ['candidate/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-srez-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: packages
+        with:
+          path: dist/
+          key: candidate-x64-${{ hashFiles('srez/**', 'srez-ui/**', 'srez-setup/**', 'release-version', 'release-revision', 'scripts/build-*.sh') }}
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends msitools wixl nasm
+        if: steps.packages.outputs.cache-hit != 'true'
+      - run: ./scripts/build-release.sh
+        if: steps.packages.outputs.cache-hit != 'true'
+      - name: Record file hashes
+        run: |
+          cd dist
+          sha256sum *.exe *.msi > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: srez-candidate-build
+          retention-days: 7
+          path: dist/
+          if-no-files-found: error
+  test-install:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: srez-candidate-build
+          path: dist/
+      - name: Проверить установку в обычной учётной записи
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $installerPolicy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer'
+          New-Item -Path $installerPolicy -Force | Out-Null
+          New-ItemProperty -Path $installerPolicy -Name DisableMSI -PropertyType DWord -Value 0 -Force | Out-Null
+          $version = (Get-Content release-version -Raw).Trim()
+          Copy-Item "dist/Srez-$version-x64.msi" 'scripts/current.msi'
+          gh release download v0.1.12 --pattern 'Srez-0.1.12-x64.msi' --output 'scripts/previous.msi'
+          if ($LASTEXITCODE -or (Get-FileHash scripts/previous.msi).Hash -ne 'e5db443a58890a81003f906b79e6f99717dba865a1936bac6f46c5f2c7dbbe9e') {
+            throw 'Unexpected 0.1.12 package'
+          }
+          Invoke-WebRequest -Uri 'https://github.com/svlktv/srez/releases/download/v0.1.11/Srez-0.1.11-x64.msi' -OutFile 'scripts/older.msi'
+          if ((Get-FileHash scripts/older.msi).Hash -ne '03dbfb7a8587b0ffb1c9e1eed4c46824b6b6f494a88a0baa2ead9790ec4d2ecc') {
+            throw 'Unexpected 0.1.11 package'
+          }
+          ./scripts/test-install.ps1
+      - name: Проверить захват и запись на рабочем столе Windows
+        shell: pwsh
+        run: |
+          $package = (Resolve-Path scripts/current.msi).Path
+          $setup = (Get-ChildItem dist/SrezSetup-*-x64.exe | Select-Object -First 1).FullName
+          powershell.exe -STA -NoProfile -File scripts/test-desktop.ps1 -Package $package -Setup $setup -Screenshots "$pwd/screens"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: srez-installed-windows
+          path: screens/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: srez-setup-windows-x64
+          path: dist/
+          if-no-files-found: error
