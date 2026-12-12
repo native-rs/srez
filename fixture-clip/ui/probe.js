@@ -64,6 +64,10 @@
       options.click();
       options.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}));
       require(settingsMenu.hidden && document.activeElement === options, "Escape did not return focus to settings");
+      query.focus();
+      require(getComputedStyle(query).outlineStyle === "none" &&
+        getComputedStyle(query.closest(".search")).outlineWidth === "2px",
+        "search should have one focus ring around the entire control");
       query.value = "ПРОВЕРИТЬ";
       query.dispatchEvent(new Event("input",{bubbles:true}));
       await until(() => entries.children.length === 1, "search did not find the matching text");
