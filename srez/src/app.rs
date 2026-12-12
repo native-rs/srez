@@ -37,6 +37,7 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const TRAY: u32 = WM_APP + 10;
+const NATIVE_CAPTURE: u32 = WM_APP + 50;
 const START: u32 = WM_APP + 11;
 const SETTINGS: u32 = WM_APP + 12;
 const REMAP: u32 = WM_APP + 13;
@@ -458,13 +459,24 @@ struct App {
 }
 
 pub fn run() {
+    let external = std::env::args_os()
+        .nth(1)
+        .is_some_and(|s| s == "--native-capture");
+    if std::env::current_exe().is_ok_and(|x| x.with_file_name("ffmpeg.exe").is_file()) {
+        let _ = native_contracts::runtime::register_self("native.srez");
+    }
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let lock = CreateMutexW(null(), 0, wide("Local\\Srez.Desktop.0").as_ptr());
         if !lock.is_null() && GetLastError() == ERROR_ALREADY_EXISTS {
             let previous = FindWindowW(wide("SrezWindow").as_ptr(), wide("SrezService").as_ptr());
             if !previous.is_null() {
-                PostMessageW(previous, SETTINGS, 0, 0);
+                PostMessageW(
+                    previous,
+                    if external { NATIVE_CAPTURE } else { SETTINGS },
+                    0,
+                    0,
+                );
             }
             CloseHandle(lock);
             return;
@@ -571,7 +583,9 @@ pub fn run() {
         app.check_update(false);
         SetTimer(service, 2, 6 * 60 * 60 * 1000, None);
         STATE.with(|slot| *slot.borrow_mut() = Some(app));
-        if fresh || std::env::args_os().any(|arg| arg == "--settings") {
+        if external {
+            PostMessageW(service, NATIVE_CAPTURE, 0, 0);
+        } else if fresh || std::env::args_os().any(|arg| arg == "--settings") {
             PostMessageW(service, SETTINGS, 0, 0);
         }
         let mut msg: MSG = zeroed();
@@ -762,6 +776,16 @@ impl App {
     fn event(&mut self, hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         if hwnd == self.service {
             match msg {
+                NATIVE_CAPTURE
+                    if self.record.is_none()
+                        && self.scroll.is_none()
+                        && self.selection.is_none() =>
+                {
+                    self.show_capture();
+                    if let Some(selected) = self.selection.as_mut() {
+                        selected.mode = Mode::Shot;
+                    }
+                }
                 START => self.show_capture(),
                 SETTINGS => self.show_settings(),
                 PIN_LAST => self.pin_last(),
@@ -1155,10 +1179,26 @@ impl App {
                     ("Снять ту же область", 7),
                     ("Закрепить последний снимок", 4),
                     ("Последняя запись", 3),
+                    ("История в Clip", 8),
+                    ("Открыть Hub", 9),
                     ("Настройки Среза", 2),
                     ("Выход", 5),
                 ];
+                let links = native_contracts::runtime::Catalog::current().ok();
                 for (title, id) in actions {
+                    if matches!(id, 8 | 9)
+                        && !links.as_ref().is_some_and(|cat| {
+                            cat.enabled("native.srez")
+                                && cat
+                                    .resolve(
+                                        if id == 8 { "native.clip" } else { "native.hub" },
+                                        None,
+                                    )
+                                    .is_ok()
+                        })
+                    {
+                        continue;
+                    }
                     if matches!(id, 2 | 5) {
                         AppendMenuW(menu, MF_SEPARATOR, 0, null());
                     }
@@ -1200,6 +1240,17 @@ impl App {
                     5 => self.exit(),
                     6 => self.manual_update(),
                     7 => self.repeat_region(),
+                    8 | 9 => {
+                        std::thread::spawn(move || {
+                            if let Ok(c) = native_contracts::runtime::Catalog::current() {
+                                let _ = c.launch(if action == 8 {
+                                    "native.clip"
+                                } else {
+                                    "native.hub"
+                                });
+                            }
+                        });
+                    }
                     _ => {}
                 }
             },
@@ -3329,7 +3380,8 @@ impl App {
                         }
                         Ok(None) => {
                             if self.manual_update_check {
-                                self.settings_status = "В публичном канале нет более новой версии.".into();
+                                self.settings_status =
+                                    "В публичном канале нет более новой версии.".into();
                             }
                             updates::State::Idle
                         }
@@ -3361,7 +3413,8 @@ impl App {
                             return true;
                         }
                         Ok(false) => {
-                            self.settings_status = "В публичном канале нет более новой версии.".into();
+                            self.settings_status =
+                                "В публичном канале нет более новой версии.".into();
                             self.update = updates::State::Idle;
                         }
                         Err(message) => {

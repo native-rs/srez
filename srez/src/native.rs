@@ -491,7 +491,9 @@ pub fn copy_image(owner: HWND, frame: &Frame) -> Result<(), String> {
     let mut bytes = Vec::with_capacity(header.len() + frame.data.len());
     bytes.extend_from_slice(header);
     bytes.extend_from_slice(&frame.data);
-    clipboard(owner, &[(CF_DIB_VALUE, bytes)])
+    clipboard(owner, &[(CF_DIB_VALUE, bytes)])?;
+    notify_clip(owner);
+    Ok(())
 }
 pub fn copy_file(owner: HWND, path: &Path) -> Result<(), String> {
     let mut files = vec![0_u8; 20];
@@ -507,7 +509,36 @@ pub fn copy_file(owner: HWND, path: &Path) -> Result<(), String> {
             formats.push((format, bytes));
         }
     }
-    clipboard(owner, &formats)
+    clipboard(owner, &formats)?;
+    notify_clip(owner);
+    Ok(())
+}
+
+// No bitmap or file path is sent. Clip only accepts the matching system clipboard revision.
+fn notify_clip(owner: HWND) {
+    unsafe {
+        if GetClipboardOwner() != owner {
+            return;
+        }
+        let seq = GetClipboardSequenceNumber();
+        let hwnd = FindWindowW(wide("Buffer.Clipboard.Panel").as_ptr(), null());
+        if hwnd.is_null() || seq == 0 {
+            return;
+        }
+        let target = hwnd as usize;
+        std::thread::spawn(move || {
+            if let Ok(catalog) = native_contracts::runtime::Catalog::current() {
+                if catalog.enabled("native.srez")
+                    && catalog
+                        .resolve("native.clip", Some("clip.history.open"))
+                        .is_ok()
+                    && GetClipboardSequenceNumber() == seq
+                {
+                    PostMessageW(target as HWND, WM_APP + 51, seq as usize, 0);
+                }
+            }
+        });
+    }
 }
 
 pub fn save_dialog(owner: HWND, default: &Path, extension: &str) -> Option<PathBuf> {

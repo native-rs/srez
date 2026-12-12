@@ -231,9 +231,8 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
     let colors = surface.palette;
     let hovered = |control| view.hover == Some(control);
     static ART: OnceLock<Pixmap> = OnceLock::new();
-    let art = ART.get_or_init(|| {
-        Canvas::brand_mark(include_bytes!("../assets/settings-cover.png"))
-    });
+    let art =
+        ART.get_or_init(|| Canvas::brand_mark(include_bytes!("../assets/settings-cover.png")));
     surface.picture(Area(25, 10, 44, 44), art);
     text(
         &mut surface,
@@ -252,19 +251,30 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
     surface.line(&[(28., 106.), (644., 106.)], colors.rule, 1.);
     for &(section, title, area) in SECTIONS {
         let active = section == view.section;
-        if hovered(Control::Tab(section)) && !active {
+        if active {
+            surface.rounded(Area(area.0, area.1, area.2, 33), 6., colors.tint, None);
+        } else if hovered(Control::Tab(section)) {
             surface.rounded(Area(area.0, area.1, area.2, 33), 6., colors.wash, None);
         }
         surface.text(
             Area(area.0, area.1, area.2, 33),
             title,
             13.,
-            Weight::Demi,
+            if active {
+                Weight::Demi
+            } else {
+                Weight::Regular
+            },
             if active { colors.accent } else { colors.muted },
             Align::Center,
         );
         if active {
-            surface.rounded(Area(area.0, 104, area.2, 3), 1.5, colors.accent, None);
+            surface.rounded(
+                Area(area.0 + 4, area.1 + 8, 3, 16),
+                1.5,
+                colors.accent,
+                None,
+            );
         }
     }
 
@@ -375,7 +385,13 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
                 surface.rounded(
                     Area(left, y + 14, 44, 22),
                     11.,
-                    if active { colors.accent } else if over { colors.wash } else { colors.paper },
+                    if active {
+                        colors.accent
+                    } else if over {
+                        colors.wash
+                    } else {
+                        colors.paper
+                    },
                     (!active).then_some(colors.muted),
                 );
                 surface.rounded(
@@ -454,14 +470,22 @@ fn button(surface: &mut Canvas, area: Area, label: &str, over: bool, active: boo
         } else {
             colors.paper
         },
-        Some(if active || over { colors.accent } else { colors.rule }),
+        Some(if active || over {
+            colors.accent
+        } else {
+            colors.rule
+        }),
     );
     surface.text(
         area,
         label,
         13.,
         Weight::Medium,
-        if active || over { colors.accent } else { colors.ink },
+        if active || over {
+            colors.accent
+        } else {
+            colors.ink
+        },
         Align::Center,
     );
 }
@@ -492,12 +516,15 @@ pub fn preview(path: &std::path::Path, section: Section) -> Result<(), Box<dyn s
         .and_then(|value| value.parse::<u32>().ok())
         .filter(|value| matches!(value, 100 | 125 | 150 | 200))
         .unwrap_or(150);
-    let pixmap = render(&view, WIDTH as u32 * scale / 100, HEIGHT as u32 * scale / 100)
-        .ok_or("could not render settings")?;
+    let pixmap = render(
+        &view,
+        WIDTH as u32 * scale / 100,
+        HEIGHT as u32 * scale / 100,
+    )
+    .ok_or("could not render settings")?;
     pixmap.save_png(path)?;
     Ok(())
 }
-
 
 #[cfg(test)]
 mod tests {
