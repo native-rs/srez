@@ -38,6 +38,7 @@ pub enum Control {
     Snipping,
     SnippingShortcut,
     Update,
+    Exit,
 }
 
 const CLOSE: Area = Area(718, 6, 34, 32);
@@ -109,12 +110,18 @@ fn fps_choice(area: Area, index: usize) -> Area {
 }
 
 const HISTORY: Area = Area(10, 330, 154, 36);
+/// Srez has no icon in the notification area; this is where it is closed for good.
+const EXIT: Area = Area(10, 394, 154, 36);
 
 pub fn hit(section: Section, clip: bool, x: i32, y: i32) -> Option<Control> {
     if clip && HISTORY.contains(x, y) {
         return Some(Control::History);
     }
-    let fixed = [(CLOSE, Control::Close), (UPDATE, Control::Update)]
+    let fixed = [
+        (CLOSE, Control::Close),
+        (UPDATE, Control::Update),
+        (EXIT, Control::Exit),
+    ]
         .into_iter()
         .chain(
             SECTIONS
@@ -224,6 +231,7 @@ impl Control {
             | Self::History
             | Self::Tab(_)
             | Self::Update
+            | Self::Exit
             | Self::ChooseMode(_)
             | Self::ChooseFps(_) => unreachable!("not a setting row"),
         }
@@ -368,6 +376,17 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
             colors.ink,
         );
     }
+    if hovered(Control::Exit) {
+        surface.rounded(EXIT, 6., colors.paper, None);
+    }
+    text(
+        &mut surface,
+        Area(20, EXIT.1, 134, 36),
+        "Выйти из Среза",
+        13.,
+        Weight::Regular,
+        colors.muted,
+    );
     if view.clip {
         if hovered(Control::History) {
             surface.rounded(HISTORY, 6., colors.paper, None);
@@ -672,6 +691,7 @@ mod tests {
             assert!(hit(tab, false, x + w / 2, y + h / 2) == Some(Control::Tab(tab)));
             assert!(tab.next(false).next(true) == tab);
             assert!(hit(tab, true, 25, 349) == Some(Control::History));
+            assert!(hit(tab, false, 25, 410) == Some(Control::Exit));
             assert!(hit(tab, false, 25, 349).is_none());
             for (i, &item) in tab.controls().iter().enumerate() {
                 let a = row(i);

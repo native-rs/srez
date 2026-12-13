@@ -545,6 +545,24 @@ impl App {
                 self.paint_settings(dc, client(hwnd));
             } else if hwnd == self.recorder {
                 self.paint_recorder(dc, client(hwnd));
+            } else if hwnd == self.notice_win {
+                let area = client(hwnd);
+                let scale = monitor_scale(monitor(Point::new(
+                    window_area(hwnd).x,
+                    window_area(hwnd).y,
+                )).0);
+                let s = |x| ui::scale(scale, x);
+                fill(dc, area, colors.paper);
+                round(dc, area.inset(1), s(8), colors.paper, colors.rule);
+                label(
+                    dc,
+                    Rect::new(s(16), 0, area.w - s(32), area.h),
+                    &self.notice_text.borrow(),
+                    s(13),
+                    false,
+                    colors.ink,
+                    false,
+                );
             } else if self.recording_shades.contains(&hwnd) {
                 if let Some(record) = &self.record {
                     fill(dc, dirty, BACK);

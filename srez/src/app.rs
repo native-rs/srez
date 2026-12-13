@@ -33,10 +33,8 @@ use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::Controls::EM_SETLIMITTEXT;
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
-use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-const TRAY: u32 = WM_APP + 10;
 const NATIVE_CAPTURE: u32 = WM_APP + 50;
 const START: u32 = WM_APP + 11;
 const SETTINGS: u32 = WM_APP + 12;
@@ -48,6 +46,8 @@ const EXIT: u32 = WM_APP + 17;
 const MAIN_HOTKEY: i32 = 100;
 const PIN_HOTKEY: i32 = 101;
 const SCROLL_TIMER: usize = 3;
+const NOTICE_TIMER: usize = 4;
+const NOTICE_MS: u32 = 4500;
 const SCROLL_SETTLE_MS: u32 = 350;
 const SCROLL_SAMPLE_MS: u32 = 160;
 
@@ -419,17 +419,16 @@ struct App {
     overlay: HWND,
     settings: HWND,
     recorder: HWND,
+    notice_win: HWND,
+    notice_text: std::cell::RefCell<String>,
     recording_shades: [HWND; 4],
     preview_win: HWND,
     icon: HICON,
-    update_icon: HICON,
-    record_icon: HICON,
     update: updates::State,
     update_tx: Sender<updates::Event>,
     update_rx: Receiver<updates::Event>,
     announced_update: Option<String>,
     manual_update_check: bool,
-    taskbar_message: u32,
     config: Config,
     config_path: PathBuf,
     cache: PathBuf,
@@ -522,6 +521,12 @@ pub fn run() {
                 WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
                 hidden,
             ),
+            notice_win: make(
+                "Срез · Сообщение",
+                WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+                hidden,
+            ),
+            notice_text: Default::default(),
             recording_shades: std::array::from_fn(|_| {
                 make(
                     "Срез · Граница записи",
@@ -535,14 +540,11 @@ pub fn run() {
             }),
             preview_win: make("Срез · Видео", 0, hidden),
             icon: make_icon(1),
-            update_icon: make_icon(2),
-            record_icon: make_icon(3),
             update: updates::State::Idle,
             update_tx,
             update_rx,
             announced_update: None,
             manual_update_check: false,
-            taskbar_message: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
             config,
             config_path,
             cache,
@@ -580,8 +582,6 @@ pub fn run() {
             app.settings_status = err;
         }
         app.sync_snipping_hook();
-        app.tray(NIM_ADD);
-        app.tray(NIM_SETVERSION);
         app.check_update(false);
         SetTimer(service, 2, 6 * 60 * 60 * 1000, None);
         STATE.with(|slot| *slot.borrow_mut() = Some(app));
@@ -805,6 +805,7 @@ impl App {
                 INPUT_CANCEL => self.close_input(false),
                 WM_TIMER if w == 2 => self.check_update(false),
                 WM_TIMER if w == SCROLL_TIMER => self.scroll_tick(),
+                WM_TIMER if w == NOTICE_TIMER => self.hide_notice(),
                 WM_TIMER => self.tick(),
                 REMAP => self.accept_remap(Hotkey {
                     mods: (w >> 8) as u8,
@@ -813,11 +814,6 @@ impl App {
                 WM_HOTKEY if self.listen.is_some() => {}
                 WM_HOTKEY if w == MAIN_HOTKEY as usize => self.show_capture(),
                 WM_HOTKEY if w == PIN_HOTKEY as usize => self.pin_last(),
-                TRAY => self.tray_event((l as u32) & 0xffff),
-                m if m == self.taskbar_message => {
-                    self.tray(NIM_ADD);
-                    self.tray(NIM_SETVERSION);
-                }
                 _ => return None,
             }
             return Some(0);
@@ -1105,168 +1101,32 @@ impl App {
             self.settings_status.clear();
         }
     }
-    fn tray(&self, command: u32) {
-        unsafe {
-            let mut tray: NOTIFYICONDATAW = zeroed();
-            tray.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
-            tray.hWnd = self.service;
-            tray.uID = 1;
-            tray.uFlags = NIF_MESSAGE | NIF_TIP | NIF_ICON | NIF_SHOWTIP;
-            tray.uCallbackMessage = TRAY;
-            tray.hIcon = if self.record.is_some() {
-                self.record_icon
-            } else if self.update.release().is_some() {
-                self.update_icon
-            } else {
-                self.icon
-            };
-            tray.Anonymous.uVersion = NOTIFYICON_VERSION_4;
-            let shortcut = self
-                .capture_hotkey
-                .map_or_else(|| "Захват из меню".into(), Hotkey::label);
-            let status = if let Some(record) = &self.record {
-                if record.stopping {
-                    "Сохранение записи".into()
-                } else if self.capture_hotkey.is_none() {
-                    "Запись · Остановить в меню".into()
-                } else {
-                    format!("Запись · {shortcut} — стоп")
-                }
-            } else {
-                format!(
-                    "{shortcut}{}",
-                    self.update
-                        .release()
-                        .map_or_else(String::new, |r| format!(" · обновление {}", r.version))
-                )
-            };
-            set_u16(&mut tray.szTip, &format!("Срез · {status}"));
-            Shell_NotifyIconW(command, &tray);
-        }
-    }
+    /// Srez keeps no icon in the notification area, so it shows its messages itself:
+    /// a line in the corner of the screen the pointer is on, gone after a few seconds or a click.
     fn notice(&self, text: &str) {
+        let (monitor, _, work) = monitor(cursor());
+        let scale = monitor_scale(monitor);
+        let s = |x| ui::scale(scale, x);
+        let width = (text_width(text, s(13)) + s(32)).min(work.w - s(32));
+        let area = Rect::new(
+            work.right() - width - s(16),
+            work.bottom() - s(44) - s(16),
+            width,
+            s(44),
+        );
+        *self.notice_text.borrow_mut() = text.to_owned();
         unsafe {
-            let mut tray: NOTIFYICONDATAW = zeroed();
-            tray.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
-            tray.hWnd = self.service;
-            tray.uID = 1;
-            tray.uFlags = NIF_INFO;
-            set_u16(&mut tray.szInfoTitle, "Срез");
-            set_u16(&mut tray.szInfo, text);
-            tray.dwInfoFlags = NIIF_INFO;
-            Shell_NotifyIconW(NIM_MODIFY, &tray);
+            let corners = CreateRoundRectRgn(0, 0, area.w + 1, area.h + 1, s(16), s(16));
+            if SetWindowRgn(self.notice_win, corners, 1) == 0 {
+                DeleteObject(corners);
+            }
+            SetTimer(self.service, NOTICE_TIMER, NOTICE_MS, None);
         }
+        place(self.notice_win, area, true);
     }
-    fn tray_event(&mut self, msg: u32) {
-        match msg {
-            WM_CONTEXTMENU | WM_RBUTTONUP => unsafe {
-                let menu = CreatePopupMenu();
-                if menu.is_null() {
-                    return;
-                }
-                if let Some(release) = self.update.release() {
-                    let caption = format!("Обновить Срез до {}", release.version);
-                    AppendMenuW(
-                        menu,
-                        if self.update.busy() {
-                            MF_STRING | MF_GRAYED
-                        } else {
-                            MF_STRING
-                        },
-                        6,
-                        wide(caption).as_ptr(),
-                    );
-                    AppendMenuW(menu, MF_SEPARATOR, 0, null());
-                }
-                let actions = [
-                    (
-                        if self.record.is_some() {
-                            "Остановить запись"
-                        } else {
-                            "Выделить область"
-                        },
-                        1,
-                    ),
-                    ("Снять ту же область", 7),
-                    ("Закрепить последний снимок", 4),
-                    ("Последняя запись", 3),
-                    ("История в Clip", 8),
-                    ("Открыть Hub", 9),
-                    ("Настройки Среза", 2),
-                    ("Выход", 5),
-                ];
-                let links = native_contracts::runtime::Catalog::current().ok();
-                for (title, id) in actions {
-                    if matches!(id, 8 | 9)
-                        && !links.as_ref().is_some_and(|cat| {
-                            cat.enabled("native.srez")
-                                && cat
-                                    .resolve(
-                                        if id == 8 { "native.clip" } else { "native.hub" },
-                                        None,
-                                    )
-                                    .is_ok()
-                        })
-                    {
-                        continue;
-                    }
-                    if matches!(id, 2 | 5) {
-                        AppendMenuW(menu, MF_SEPARATOR, 0, null());
-                    }
-                    let available = match id {
-                        1 => self.record.as_ref().is_none_or(|record| !record.stopping),
-                        3 => self.preview.is_some(),
-                        4 => self.last.is_some(),
-                        7 => self.last_region.is_some(),
-                        _ => true,
-                    };
-                    AppendMenuW(
-                        menu,
-                        if available {
-                            MF_STRING
-                        } else {
-                            MF_STRING | MF_GRAYED
-                        },
-                        id,
-                        wide(title).as_ptr(),
-                    );
-                }
-                SetForegroundWindow(self.service);
-                let p = cursor();
-                let action = TrackPopupMenu(
-                    menu,
-                    TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                    p.x,
-                    p.y,
-                    0,
-                    self.service,
-                    null(),
-                );
-                DestroyMenu(menu);
-                match action {
-                    1 => self.show_capture(),
-                    2 => self.show_settings(),
-                    3 => self.show_preview(),
-                    4 => self.pin_last(),
-                    5 => self.exit(),
-                    6 => self.manual_update(),
-                    7 => self.repeat_region(),
-                    8 | 9 => {
-                        std::thread::spawn(move || {
-                            if let Ok(c) = native_contracts::runtime::Catalog::current() {
-                                let target = if action == 8 { "native.clip" } else { "native.hub" };
-                                if let Ok(req) = native_contracts::runtime::activate("native.srez", target) {
-                                    let _ = c.dispatch(&req);
-                                }
-                            }
-                        });
-                    }
-                    _ => {}
-                }
-            },
-            WM_LBUTTONDBLCLK | 1025 => self.show_settings(),
-            _ => {}
-        }
+    fn hide_notice(&self) {
+        unsafe { KillTimer(self.service, NOTICE_TIMER) };
+        hide(self.notice_win);
     }
 
     fn show_settings(&mut self) {
@@ -1420,7 +1280,6 @@ impl App {
         if let Err(e) = self.config.save(&self.config_path) {
             self.notice(&format!("Не удалось сохранить настройки. {e}"));
         }
-        self.tray(NIM_MODIFY);
     }
 }
 trait LocalPoint {
@@ -1431,14 +1290,13 @@ impl LocalPoint for Point {
         Point::new(self.x - r.x, self.y - r.y)
     }
 }
-fn set_u16<const N: usize>(dst: &mut [u16; N], s: &str) {
-    for (out, ch) in dst[..N - 1].iter_mut().zip(s.encode_utf16()) {
-        *out = ch;
-    }
-}
 
 impl App {
     fn press(&mut self, hwnd: HWND, p: Point) {
+        if hwnd == self.notice_win {
+            self.hide_notice();
+            return;
+        }
         if hwnd == self.overlay {
             if self
                 .input
@@ -1569,6 +1427,12 @@ impl App {
         } else if hwnd == self.settings {
             use crate::settings::Control;
             if let Some(control) = self.settings_action(p, client(hwnd)) {
+                if control == Control::Exit {
+                    self.cancel_remap();
+                    hide(self.settings);
+                    self.exit();
+                    return;
+                }
                 if control == Control::Close {
                     self.cancel_remap();
                     hide(self.settings);
@@ -1581,7 +1445,7 @@ impl App {
                     return;
                 }
                 let action = match control {
-                    Control::Close | Control::Tab(_) => unreachable!(),
+                    Control::Close | Control::Exit | Control::Tab(_) => unreachable!(),
                     Control::History => {
                         self.cancel_remap();
                         std::thread::spawn(|| {
@@ -2629,7 +2493,6 @@ impl App {
             return Err(format!("Не удалось сохранить настройку. {error}"));
         }
         self.sync_snipping_hook();
-        self.tray(NIM_MODIFY);
         Ok(if take {
             "Win + Shift + S передано Срезу.".into()
         } else {
@@ -3061,7 +2924,6 @@ impl App {
         if let Some(bar) = bar {
             place(self.recorder, bar, true);
         }
-        self.tray(NIM_MODIFY);
         self.arm();
     }
 
@@ -3113,8 +2975,7 @@ impl App {
                 unsafe { ReleaseCapture() };
             }
             self.hide_recording_shades();
-            self.tray(NIM_MODIFY);
-            invalidate(self.recorder);
+                invalidate(self.recorder);
         }
     }
 
@@ -3263,8 +3124,7 @@ impl App {
                     }
                     self.hide_recording_shades();
                     hide(self.recorder);
-                    self.tray(NIM_MODIFY);
-                    if self.exiting {
+                                if self.exiting {
                         self.shutdown();
                         return;
                     }
@@ -3396,7 +3256,7 @@ impl App {
                         Ok(Some(release)) => {
                             if self.announced_update.as_deref() != Some(&release.version) {
                                 self.notice(&format!(
-                                    "Доступен Срез {}. Обновление есть в меню трея.",
+                                    "Доступен Срез {}. Обновить можно в настройках Среза.",
                                     release.version
                                 ));
                                 self.announced_update = Some(release.version.clone());
@@ -3453,8 +3313,7 @@ impl App {
                     }
                 }
             }
-            self.tray(NIM_MODIFY);
-            invalidate(self.settings);
+                invalidate(self.settings);
         }
         false
     }
@@ -3474,16 +3333,9 @@ impl App {
         unsafe {
             UnregisterHotKey(self.service, PIN_HOTKEY);
         }
-        self.tray(NIM_DELETE);
         unsafe {
             if !self.icon.is_null() {
                 DestroyIcon(self.icon);
-            }
-            if !self.update_icon.is_null() {
-                DestroyIcon(self.update_icon);
-            }
-            if !self.record_icon.is_null() {
-                DestroyIcon(self.record_icon);
             }
             PostQuitMessage(0);
         }
