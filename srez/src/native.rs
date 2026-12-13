@@ -333,6 +333,21 @@ pub fn label(dc: HDC, r: Rect, s: &str, size: i32, bold: bool, c: Color, center:
         DeleteObject(font);
     }
 }
+/// Width in pixels of one line of regular text at `size`.
+pub fn text_width(s: &str, size: i32) -> i32 {
+    let text = wide(s);
+    unsafe {
+        let dc = GetDC(null_mut());
+        let font = make_font(size, false);
+        let old = SelectObject(dc, font);
+        let mut extent: SIZE = zeroed();
+        GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32 - 1, &mut extent);
+        SelectObject(dc, old);
+        DeleteObject(font);
+        ReleaseDC(null_mut(), dc);
+        extent.cx
+    }
+}
 pub fn make_font(size: i32, bold: bool) -> HFONT {
     static FONT_LOADED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let loaded = *FONT_LOADED.get_or_init(|| {

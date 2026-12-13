@@ -3,7 +3,7 @@ import io
 from pathlib import Path
 
 import fitz
-from PIL import Image, ImageDraw
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "srez" / "assets"
@@ -19,18 +19,6 @@ def render(mode):
         return Image.open(io.BytesIO(px.tobytes())).convert("RGBA")
 
 
-def tray(source, status=None):
-    tile = source.copy()
-    if status:
-        draw = ImageDraw.Draw(tile)
-        draw.ellipse((338, 338, 502, 502), fill="#F3F3F3")
-        draw.ellipse((352, 352, 488, 488), fill="#B42318" if status == "record" else "#1A1A1A")
-        if status == "update":
-            draw.line(((420, 456), (420, 384)), fill="#FFFFFF", width=14)
-            draw.line(((393, 411), (420, 384), (447, 411)), fill="#FFFFFF", width=14, joint="curve")
-    return tile
-
-
 if __name__ == "__main__":
     for mode in ("light", "dark"):
         mark = render(mode)
@@ -39,7 +27,5 @@ if __name__ == "__main__":
             art = mark.resize((size, size), Image.Resampling.LANCZOS)
             art.save(root / f"{name}{suffix}.png", optimize=True)
     mark = render("light")
-    for status in (None, "update", "record"):
-        suffix = f"-{status}" if status else ""
-        tray(mark, status).save(APP / f"srez{suffix}.ico", sizes=SIZES)
-    tray(mark).save(SETUP / "setup.ico", sizes=SIZES)
+    mark.save(APP / "srez.ico", sizes=SIZES)
+    mark.save(SETUP / "setup.ico", sizes=SIZES)
