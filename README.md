@@ -5,11 +5,11 @@
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="media/logo-dark.svg"><img src="media/logo-light.svg" width="24" height="24" alt=""></picture> Сними нужное, отметь важное и сразу вставь результат в чат.
 
-**[Скачать Срез 0.1.16 Preview для Windows 11 x64](https://github.com/native-rs/srez/releases/download/v0.1.16/Srez-Preview-Setup-0.1.16-x64.exe)** · [SHA-256](https://github.com/native-rs/srez/releases/download/v0.1.16/Srez-Preview-Setup-0.1.16-x64.exe.sha256) · [Все выпуски](https://github.com/native-rs/srez/releases) · [Снимки интерфейса](#интерфейс-native) · [Каталог native.](https://github.com/native-rs#компоненты)
+**[Скачать Срез 0.1.17 Preview для Windows 11 x64](https://github.com/native-rs/srez/releases/download/v0.1.17/Srez-Preview-Setup-0.1.17-x64.exe)** · [SHA-256](https://github.com/native-rs/srez/releases/download/v0.1.17/Srez-Preview-Setup-0.1.17-x64.exe.sha256) · [Все выпуски](https://github.com/native-rs/srez/releases) · [Снимки интерфейса](#интерфейс-native) · [Каталог native.](https://github.com/native-rs#компоненты)
 
 Предыдущий [стабильный выпуск 0.1.12](https://github.com/native-rs/srez/releases/tag/v0.1.12) доступен отдельно.
 
-В Preview 0.1.16 настройки разделены на «Захват», «Запись» и «Windows». Используй Ctrl+Tab и Ctrl+Shift+Tab для перехода между ними. Ссылка «История Clip» появляется при доступном Clip. Панели захвата, закрепления и экспорта учитывают тему Core.
+В Preview 0.1.17 настройки разделены на «Захват», «Запись» и «Windows». Используй Ctrl+Tab и Ctrl+Shift+Tab для перехода между ними. Ссылка «История Clip» появляется при доступном Clip. Панели захвата, закрепления и экспорта учитывают тему Core.
 
 В этой ветке из трея можно открыть установленные Clip и Hub. Когда снимок скопирован, Срез сообщает запущенному Clip номер изменения буфера. Изображение остаётся в системном буфере, отдельный файл для передачи не создаётся. Отключение связи в Hub сохраняет обычное копирование Windows.
 
@@ -25,7 +25,7 @@
 
 ## Интерфейс native.
 
-В Preview 0.1.16 можно выбрать системную, светлую или тёмную тему через Hub.
+В Preview 0.1.17 можно выбрать системную, светлую или тёмную тему через Hub.
 
 Захват запускается из трея или горячей клавишей. Выбери область, чтобы скопировать снимок, открыть разметку или начать запись.
 
