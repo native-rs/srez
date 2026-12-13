@@ -1,0 +1,11 @@
+{
+  "id": "native.srez",
+  "name": "Srez",
+  "version": "0.0.0",
+  "summary": "Снимки и запись экрана",
+  "exe": "Srez.exe",
+  "dir": "native\\Srez Preview",
+  "arp": "native.Srez.Preview_is1",
+  "display": "Srez Preview",
+  "register": ["--native-register"]
+}
