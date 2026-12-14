@@ -1326,6 +1326,9 @@ fn slider_row(tool: Tool, action: Action) -> Option<i32> {
 fn contrast_outline(dc: HDC, shot: &Frame, target: Rect, line: i32, step: i32) {
     let light = |area: Rect| {
         let area = shot.bounds().intersect(area);
+        if area.w <= 0 || area.h <= 0 {
+            return false;
+        }
         let (mut sum, mut count) = (0u64, 0u64);
         for y in area.y..area.bottom() {
             let row = (y * shot.w + area.x) as usize * 4;
@@ -1341,24 +1344,25 @@ fn contrast_outline(dc: HDC, shot: &Frame, target: Rect, line: i32, step: i32) {
         let c = if light(inside) { srez_ui::GRAPHITE } else { srez_ui::WHITE };
         fill(dc, edge, c);
     };
-    let frame = target.inset(-line);
+    // At the edge of the screen there is no room outside, and the line moves in.
+    let frame = target.inset(-line).intersect(shot.bounds());
     let mut x = frame.x;
     while x < frame.right() {
         let w = step.min(frame.right() - x);
-        paint(Rect::new(x, frame.y, w, line), Rect::new(x, target.y, w, line));
+        paint(Rect::new(x, frame.y, w, line), Rect::new(x, frame.y + line, w, line));
         paint(
-            Rect::new(x, target.bottom(), w, line),
-            Rect::new(x, target.bottom() - line, w, line),
+            Rect::new(x, frame.bottom() - line, w, line),
+            Rect::new(x, frame.bottom() - 2 * line, w, line),
         );
         x += w;
     }
-    let mut y = target.y;
-    while y < target.bottom() {
-        let h = step.min(target.bottom() - y);
-        paint(Rect::new(frame.x, y, line, h), Rect::new(target.x, y, line, h));
+    let mut y = frame.y + line;
+    while y < frame.bottom() - line {
+        let h = step.min(frame.bottom() - line - y);
+        paint(Rect::new(frame.x, y, line, h), Rect::new(frame.x + line, y, line, h));
         paint(
-            Rect::new(target.right(), y, line, h),
-            Rect::new(target.right() - line, y, line, h),
+            Rect::new(frame.right() - line, y, line, h),
+            Rect::new(frame.right() - 2 * line, y, line, h),
         );
         y += h;
     }
