@@ -694,8 +694,11 @@ impl App {
             }
         }
         if target.w > 1 && target.h > 1 {
-            outline(dc, target.inset(-s(1).max(1)), BACK, s(2).max(1));
-            outline(dc, target, colors.accent, s(1).max(1));
+            // A white line with a dark edge: seen over any picture and in both themes. The accent of
+            // the light theme is graphite, and a graphite line on the dimmed screen was lost.
+            let line = s(2).max(2);
+            outline(dc, target.inset(-line - 1), BACK, line + 1);
+            outline(dc, target.inset(-line), srez_ui::WHITE, line);
             if let Some(mark) = sel.drawing.as_ref() {
                 draw_mark_preview(dc, mark, sel, dirty);
             }
