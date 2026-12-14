@@ -296,22 +296,8 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         Weight::Regular,
         colors.muted,
     );
-    let dark = colors.paper == srez_ui::DARK.paper;
-    let blue = if dark {
-        (125, 186, 255)
-    } else {
-        (55, 109, 175)
-    };
-    let violet = if dark {
-        (188, 162, 255)
-    } else {
-        (119, 78, 196)
-    };
-    let green = if dark {
-        (102, 211, 183)
-    } else {
-        (20, 131, 112)
-    };
+    // Section marks are drawn in the text colour: native. has no coloured interface icons.
+    let mark = colors.ink;
     for &(section, title, area) in SECTIONS {
         let active = section == view.section;
         if active || hovered(Control::Tab(section)) {
@@ -332,9 +318,9 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
                     (22., f + 15., 4., -4.),
                     (36., f + 15., -4., -4.),
                 ] {
-                    surface.line(&[(x + dx, a), (x, a), (x, a + dy)], blue, 1.4);
+                    surface.line(&[(x + dx, a), (x, a), (x, a + dy)], mark, 1.4);
                 }
-                surface.rounded(Area(26, y + 5, 6, 6), 3., blue, None);
+                surface.rounded(Area(26, y + 5, 6, 6), 3., mark, None);
             }
             Section::Video => {
                 surface.rounded(
@@ -347,18 +333,18 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
                     } else {
                         colors.field
                     },
-                    Some(violet),
+                    Some(mark),
                 );
                 surface.line(
                     &[(32., f + 6.), (37., f + 3.), (37., f + 13.), (32., f + 10.)],
-                    violet,
+                    mark,
                     1.25,
                 );
             }
             Section::Windows => {
                 for dx in [0, 8] {
                     for dy in [0, 8] {
-                        surface.rounded(Area(22 + dx, y + 1 + dy, 6, 6), 0.7, green, None);
+                        surface.rounded(Area(22 + dx, y + 1 + dy, 6, 6), 0.7, mark, None);
                     }
                 }
             }
@@ -392,8 +378,8 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
             surface.rounded(HISTORY, 6., colors.paper, None);
         }
         surface.line(&[(20., 315.), (154., 315.)], colors.rule, 1.);
-        surface.rounded(Area(23, 342, 12, 14), 2., colors.field, Some(blue));
-        surface.rounded(Area(26, 340, 6, 4), 1.5, colors.field, Some(blue));
+        surface.rounded(Area(23, 342, 12, 14), 2., colors.field, Some(mark));
+        surface.rounded(Area(26, 340, 6, 4), 1.5, colors.field, Some(mark));
         text(
             &mut surface,
             Area(49, 330, 92, 36),
