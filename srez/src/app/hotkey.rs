@@ -14,6 +14,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 static HWND_TARGET: AtomicIsize = AtomicIsize::new(0);
 static PRIMARY: AtomicBool = AtomicBool::new(false);
 static LEARN: AtomicBool = AtomicBool::new(false);
+static CAPTURING: AtomicBool = AtomicBool::new(false);
 thread_local! { static ACTIVE:Cell<u32>=const{Cell::new(0)}; }
 
 pub fn enable(on: bool) {
@@ -21,6 +22,9 @@ pub fn enable(on: bool) {
 }
 pub fn listen(on: bool) {
     LEARN.store(on, Ordering::Relaxed);
+}
+pub fn set_capturing(on: bool) {
+    CAPTURING.store(on, Ordering::Relaxed);
 }
 pub fn start(hwnd: HWND) -> bool {
     HWND_TARGET.store(hwnd as isize, Ordering::Relaxed);
@@ -56,6 +60,20 @@ unsafe extern "system" fn handler(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     }
     let down = matches!(w as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
     let key = e.vkCode;
+    if CAPTURING.load(Ordering::Relaxed) {
+        let is_win = key == u32::from(VK_LWIN) || key == u32::from(VK_RWIN);
+        let alt_down = GetAsyncKeyState(i32::from(VK_MENU)) < 0;
+        let ctrl_down = GetAsyncKeyState(i32::from(VK_CONTROL)) < 0;
+        let win_down =
+            GetAsyncKeyState(i32::from(VK_LWIN)) < 0 || GetAsyncKeyState(i32::from(VK_RWIN)) < 0;
+        let blocked = is_win
+            || win_down
+            || (alt_down && (key == u32::from(VK_TAB) || key == u32::from(VK_ESCAPE)))
+            || (ctrl_down && key == u32::from(VK_ESCAPE));
+        if blocked {
+            return 1;
+        }
+    }
     if ACTIVE.with(|s| s.get() == key) {
         if !down {
             ACTIVE.with(|s| s.set(0));
