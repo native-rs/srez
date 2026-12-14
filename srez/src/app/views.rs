@@ -694,8 +694,7 @@ impl App {
             }
         }
         if target.w > 1 && target.h > 1 {
-            outline(dc, target.inset(-s(1).max(1)), BACK, s(2).max(1));
-            outline(dc, target, colors.accent, s(1).max(1));
+            contrast_outline(dc, &sel.shot, target, s(2).max(2), s(8).max(4));
             if let Some(mark) = sel.drawing.as_ref() {
                 draw_mark_preview(dc, mark, sel, dirty);
             }
@@ -1318,5 +1317,53 @@ fn slider_row(tool: Tool, action: Action) -> Option<i32> {
             Action::StrokeWidth,
         ) => Some(0),
         _ => None,
+    }
+}
+
+/// The selection frame, outside the selected area. Each stretch is black over a light picture and
+/// white over a dark one, judged by the picture just inside the edge: a line of one colour was lost
+/// on a screen of that colour, and inverting the pixels gives grey on grey.
+fn contrast_outline(dc: HDC, shot: &Frame, target: Rect, line: i32, step: i32) {
+    let light = |area: Rect| {
+        let area = shot.bounds().intersect(area);
+        if area.w <= 0 || area.h <= 0 {
+            return false;
+        }
+        let (mut sum, mut count) = (0u64, 0u64);
+        for y in area.y..area.bottom() {
+            let row = (y * shot.w + area.x) as usize * 4;
+            for p in shot.data[row..row + area.w.max(0) as usize * 4].chunks_exact(4) {
+                // BGRA
+                sum += (u64::from(p[2]) * 54 + u64::from(p[1]) * 183 + u64::from(p[0]) * 19) >> 8;
+                count += 1;
+            }
+        }
+        count > 0 && sum / count >= 150
+    };
+    let paint = |edge: Rect, inside: Rect| {
+        let c = if light(inside) { srez_ui::GRAPHITE } else { srez_ui::WHITE };
+        fill(dc, edge, c);
+    };
+    // At the edge of the screen there is no room outside, and the line moves in.
+    let frame = target.inset(-line).intersect(shot.bounds());
+    let mut x = frame.x;
+    while x < frame.right() {
+        let w = step.min(frame.right() - x);
+        paint(Rect::new(x, frame.y, w, line), Rect::new(x, frame.y + line, w, line));
+        paint(
+            Rect::new(x, frame.bottom() - line, w, line),
+            Rect::new(x, frame.bottom() - 2 * line, w, line),
+        );
+        x += w;
+    }
+    let mut y = frame.y + line;
+    while y < frame.bottom() - line {
+        let h = step.min(frame.bottom() - line - y);
+        paint(Rect::new(frame.x, y, line, h), Rect::new(frame.x + line, y, line, h));
+        paint(
+            Rect::new(frame.right() - line, y, line, h),
+            Rect::new(frame.right() - 2 * line, y, line, h),
+        );
+        y += h;
     }
 }
