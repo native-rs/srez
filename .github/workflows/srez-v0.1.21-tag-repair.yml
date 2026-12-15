@@ -1,0 +1,53 @@
+name: Repair verified Srez v0.1.21 tag
+on:
+  push:
+    branches: [release-repair/srez-v0.1.21]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  repair:
+    if: github.repository == 'native-rs/srez'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the original Windows run and create the missing tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=native-rs/srez
+          sha=0b8b2774933b446688828772d9fa2fbb2ba4ee47
+          run=49534320666
+          ref=refs/tags/v0.1.21
+          api="repos/$repo"
+          gh api "$api/actions/runs/$run" | jq -e --arg sha "$sha" --arg repo "$repo" --argjson run "$run" '
+            .id == $run and .repository.full_name == $repo and .head_repository.full_name == $repo
+            and .head_sha == $sha and .head_branch == "main" and .event == "push" and .status == "completed"' >/dev/null
+          gh api "$api/actions/runs/$run/jobs?filter=all&per_page=100" | jq -e --argjson run "$run" '
+            any(.jobs[]; .id == 152506500712 and .run_id == $run and .name == "build" and .conclusion == "success")
+            and any(.jobs[]; .id == 152508446130 and .run_id == $run and .name == "test-install" and .conclusion == "success")' >/dev/null
+          test "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" = "$sha"
+          exact() {
+            gh api "$api/git/matching-refs/tags/v0.1.21" |
+              jq -c --arg ref "$ref" '[.[] | select(.ref == $ref)]'
+          }
+          tags=$(exact)
+          if [[ $(jq length <<<"$tags") == 0 ]]; then
+            gh api --method POST "$api/git/refs" -f ref="$ref" -f sha="$sha" >/dev/null
+          fi
+          for attempt in 1 2 3 4 5; do
+            tags=$(exact)
+            if [[ $(jq length <<<"$tags") != 0 ]]; then
+              jq -e --arg sha "$sha" 'length == 1 and .[0].object.type == "commit" and .[0].object.sha == $sha' <<<"$tags" >/dev/null
+              if resolved=$(gh api "$api/git/ref/tags/v0.1.21" --jq .object.sha); then
+                test "$resolved" = "$sha"
+                break
+              fi
+            fi
+            sleep 2
+          done
+          test "${resolved:-}" = "$sha"
+          test "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" = "$sha"
+          echo "Verified $ref at $sha."
