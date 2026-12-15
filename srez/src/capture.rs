@@ -65,6 +65,7 @@ impl Rect {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegionHandle {
     Move,
+    Side { horizontal: bool, start: bool },
     Corner { left: bool, top: bool },
 }
 
@@ -86,7 +87,7 @@ impl MarkGeometry {
     pub fn hit(self, point: Point, edge: i32) -> Option<MarkHandle> {
         match self {
             Self::Area(rect) => rectangle_handle(rect, point, edge).map(|handle| match handle {
-                RegionHandle::Move => MarkHandle::Move,
+                RegionHandle::Move | RegionHandle::Side { .. } => MarkHandle::Move,
                 RegionHandle::Corner { left, top } => MarkHandle::Corner { left, top },
             }),
             Self::Segment(a, b) => {
@@ -201,6 +202,22 @@ pub fn rectangle_handle(rect: Rect, point: Point, tolerance: i32) -> Option<Regi
         .then_some(RegionHandle::Move)
 }
 
+/// Keep edge dragging for marks and add four independent crop handles.
+pub fn crop_handle(rect: Rect, point: Point, tolerance: i32) -> Option<RegionHandle> {
+    let edge = tolerance.min(rect.w / 4).min(rect.h / 4).max(1);
+    for (horizontal, start, x, y) in [
+        (true, true, rect.x, rect.y + rect.h / 2),
+        (true, false, rect.right(), rect.y + rect.h / 2),
+        (false, true, rect.x + rect.w / 2, rect.y),
+        (false, false, rect.x + rect.w / 2, rect.bottom()),
+    ] {
+        if (point.x - x).abs() <= edge && (point.y - y).abs() <= edge {
+            return Some(RegionHandle::Side { horizontal, start });
+        }
+    }
+    rectangle_handle(rect, point, tolerance)
+}
+
 pub fn adjust_region(origin: Rect, handle: RegionHandle, dx: i32, dy: i32, bounds: Rect) -> Rect {
     adjust_rectangle(origin, handle, dx, dy, bounds, 16)
 }
@@ -213,6 +230,10 @@ pub fn adjust_rectangle(
     bounds: Rect,
     min_size: i32,
 ) -> Rect {
+    if let RegionHandle::Side { horizontal, start } = handle {
+        return adjust_rectangle(origin, RegionHandle::Corner { left: start, top: start },
+            if horizontal { dx } else { 0 }, if horizontal { 0 } else { dy }, bounds, min_size);
+    }
     if handle == RegionHandle::Move {
         return Rect::new(
             (origin.x + dx).clamp(bounds.x, (bounds.right() - origin.w).max(bounds.x)),
@@ -791,6 +812,16 @@ mod tests {
         assert_eq!(work.intersect(bar), bar);
         assert_eq!(recording_bar(work, work, (238, 51), 8), None);
     }
+    #[test]
+    fn crop_midpoints_resize_a_single_axis() {
+        let bounds = Rect::new(0, 0, 300, 240);
+        let crop = Rect::new(30, 20, 120, 80);
+        let right = crop_handle(crop, Point::new(150, 60), 7).unwrap();
+        let top = crop_handle(crop, Point::new(90, 20), 7).unwrap();
+        assert_eq!(adjust_region(crop, right, 25, 30, bounds), Rect::new(30, 20, 145, 80));
+        assert_eq!(adjust_region(crop, top, 40, -8, bounds), Rect::new(30, 12, 120, 88));
+    }
+
     #[test]
     fn move_and_resize_stay_within_capture_bounds() {
         let bounds = Rect::new(-200, 30, 400, 270);

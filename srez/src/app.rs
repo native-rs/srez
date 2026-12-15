@@ -68,6 +68,7 @@ struct Selection {
     region_drag: Option<RegionDrag>,
     shape_drag: Option<ShapeDrag>,
     move_region: bool,
+    previewing: bool,
     live_blur: Option<LiveBlur>,
     drag_monitor: Rect,
     pixels: Option<Frame>,
@@ -147,7 +148,7 @@ impl Selection {
         self.live_blur = None;
         self.region_drag = None;
         self.shape_drag = None;
-        self.move_region = false;
+        self.move_region = true;
         self.blur_selection = None;
     }
     fn frame_bounds(&self) -> Rect {
@@ -167,7 +168,7 @@ impl Selection {
         {
             return None;
         }
-        capture::rectangle_handle(self.target, p, ui::scale(self.scale, 7)).or_else(|| {
+        capture::crop_handle(self.target, p, ui::scale(self.scale, 7)).or_else(|| {
             (self.target.contains(p)
                 && (matches!(self.mode, Mode::Video | Mode::Scroll) || self.move_region || space))
                 .then_some(RegionHandle::Move)
@@ -937,6 +938,10 @@ impl App {
                 );
                 Some(0)
             }
+            WM_RBUTTONUP if hwnd == self.overlay => {
+                self.capture_menu();
+                Some(0)
+            }
             WM_RBUTTONUP if self.pins.contains_key(&(hwnd as isize)) => {
                 self.copy_pin(hwnd);
                 Some(0)
@@ -1189,7 +1194,8 @@ impl App {
             anchor: None,
             region_drag: None,
             shape_drag: None,
-            move_region: false,
+            move_region: true,
+            previewing: false,
             live_blur: None,
             drag_monitor: Rect::default(),
             pixels: None,
@@ -1354,9 +1360,15 @@ impl App {
                 }
                 return;
             }
-            if panel.contains(p) || in_menu
+            if selection.previewing || in_menu
                 || Self::mode_bar(selection, panel, bounds, sf).is_some_and(|bar| bar.contains(p))
             {
+                return;
+            }
+            if panel.contains(p) {
+                self.selection.as_mut().unwrap().toolbar_drag =
+                    Some(Point::new(p.x - panel.x, p.y - panel.y));
+                unsafe { SetCapture(hwnd); }
                 return;
             }
             let selection = self.selection.as_mut().unwrap();
@@ -1855,6 +1867,53 @@ impl App {
         }
     }
 
+    fn capture_menu(&mut self) {
+        let Some(sel) = self.selection.as_ref() else { return };
+        if sel.anchor.is_some() || sel.drawing.is_some() || sel.previewing
+            || sel.region_drag.is_some() || sel.shape_drag.is_some() { return; }
+        let mut choices = if sel.editing() {
+            vec![
+                ("Цвет и толщина", Action::EditorMenu(EditorMenu::Appearance)),
+                ("Кисти", Action::EditorMenu(EditorMenu::Tools(ui::ToolGroup::Brushes))),
+                ("Фигуры", Action::EditorMenu(EditorMenu::Tools(ui::ToolGroup::Shapes))),
+                ("Скрыть данные", Action::EditorMenu(EditorMenu::Tools(ui::ToolGroup::Redaction))),
+                ("Текст", Action::Tool(Tool::Text)),
+                ("Нумерация", Action::Tool(Tool::Badge)),
+                ("Закрепить", Action::Pin),
+            ]
+        } else if sel.area_ready() && sel.mode == Mode::Video {
+            vec![
+                ("30 кадров/с", Action::VideoFps(30)),
+                ("60 кадров/с", Action::VideoFps(60)),
+                (if self.config.cursor { "Скрыть курсор" } else { "Показать курсор" }, Action::Cursor),
+            ]
+        } else {
+            vec![("Область с разметкой", Action::Edit),
+                 ("Сразу в буфер", Action::Shot), ("С прокруткой    L", Action::Scroll)]
+        };
+        if !sel.editing() && !sel.area_ready() && self.last_region.is_some()
+            && matches!(sel.mode, Mode::Shot | Mode::Edit) {
+            choices.push(("Повторить область    R", Action::RepeatShot));
+        }
+        let pos = cursor();
+        let index = unsafe {
+            let menu = CreatePopupMenu();
+            if menu.is_null() { return; }
+            for (i, (text, _)) in choices.iter().enumerate() {
+                AppendMenuW(menu, MF_STRING, i + 1, wide(*text).as_ptr());
+            }
+            let index = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
+                pos.x, pos.y, 0, self.overlay, std::ptr::null());
+            DestroyMenu(menu);
+            index
+        };
+        if index > 0 {
+            if let Some((_, action)) = choices.get(index as usize - 1) {
+                self.act(*action, Point::default());
+            }
+        }
+    }
+
     fn act(&mut self, action: Action, p: Point) {
         // Never silently discard annotations on a change of capture mode.
         if matches!(action, Action::Video | Action::Scroll | Action::ResetRegion | Action::FullMonitor)
@@ -1864,6 +1923,14 @@ impl App {
             return;
         }
         match action {
+            Action::AreaMenu => self.capture_menu(),
+            Action::PreviewShot => {
+                if let Some(sel) = self.selection.as_mut().filter(|s| s.editing()) {
+                    sel.previewing = !sel.previewing;
+                    sel.editor_menu = None;
+                    invalidate(self.overlay);
+                }
+            }
             Action::MoveRegion => {
                 if let Some(sel) = self.selection.as_mut() {
                     sel.move_region = !sel.move_region;
@@ -1877,7 +1944,7 @@ impl App {
                     sel.pixels = None;
                     sel.rendered = None;
                     sel.toolbar_position = None;
-                    sel.move_region = false;
+                    sel.move_region = true;
                 }
                 invalidate(self.overlay);
             }
@@ -2142,6 +2209,10 @@ impl App {
             return true;
         }
         if hwnd == self.overlay {
+            if self.selection.as_ref().is_some_and(|s| s.previewing) && key == VK_ESCAPE {
+                self.act(Action::PreviewShot, Point::default());
+                return true;
+            }
             if key == VK_ESCAPE {
                 if let Some(sel) = self.selection.as_mut() {
                     if sel.editor_menu.take().is_some() {
@@ -2165,7 +2236,7 @@ impl App {
                 }
             }
             if let Some(sel) = self.selection.as_mut().filter(|sel| {
-                (sel.area_ready() || (sel.editing() && sel.move_region))
+                (sel.area_ready() || (sel.editing() && sel.move_region && !sel.previewing && sel.pin_target.is_none()))
                     && sel.region_drag.is_none()
                     && sel.shape_drag.is_none()
                     && sel.drawing.is_none()
@@ -2201,6 +2272,12 @@ impl App {
                 return true;
             }
             let control = unsafe { GetKeyState(VK_CONTROL as i32) < 0 };
+            if !control && key == b'L' as u16
+                && self.selection.as_ref().is_some_and(|s| !s.editing() && s.anchor.is_none())
+            {
+                self.act(Action::Scroll, Point::default());
+                return true;
+            }
             if !control
                 && key == b'R' as u16
                 && self.last_region.is_some()
@@ -2645,6 +2722,8 @@ fn cover(a: Rect, b: Rect) -> Rect {
 fn region_cursor(handle: RegionHandle) -> windows_sys::core::PCWSTR {
     match handle {
         RegionHandle::Move => IDC_SIZEALL,
+        RegionHandle::Side { horizontal: true, .. } => IDC_SIZEWE,
+        RegionHandle::Side { .. } => IDC_SIZENS,
         RegionHandle::Corner { left, top } if left == top => IDC_SIZENWSE,
         RegionHandle::Corner { .. } => IDC_SIZENESW,
     }

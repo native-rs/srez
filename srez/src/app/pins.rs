@@ -2,8 +2,8 @@
 use super::*;
 use crate::ui::{Button, Icon, Style};
 
-const BAR: i32 = 37;
-const FOOT: i32 = 38;
+const BAR: i32 = 44;
+const FOOT: i32 = 44;
 const EDGE: i32 = 12;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -55,23 +55,23 @@ impl Pin {
 }
 
 fn actions(area: Rect) -> [(Rect, PinAction, Icon); 6] {
-    let bottom = area.bottom() - FOOT + 4;
+    let bottom = area.bottom() - FOOT + 6;
     [
-        (Rect::new(8, bottom, 29, 29), PinAction::Minus, Icon::Minus),
-        (Rect::new(89, bottom, 29, 29), PinAction::Plus, Icon::Plus),
-        (Rect::new(125, bottom, 29, 29), PinAction::Reset, Icon::Fit),
+        (Rect::new(8, bottom, 32, 32), PinAction::Minus, Icon::Minus),
+        (Rect::new(89, bottom, 32, 32), PinAction::Plus, Icon::Plus),
+        (Rect::new(125, bottom, 32, 32), PinAction::Reset, Icon::Fit),
         (
-            Rect::new(area.w - 118, 4, 30, 29),
+            Rect::new(area.w - 112, 6, 32, 32),
             PinAction::Copy,
             Icon::Copy,
         ),
         (
-            Rect::new(area.w - 82, 4, 40, 29),
+            Rect::new(area.w - 77, 6, 32, 32),
             PinAction::Edit,
             Icon::Pen,
         ),
         (
-            Rect::new(area.w - 36, 4, 29, 29),
+            Rect::new(area.w - 39, 6, 32, 32),
             PinAction::Close,
             Icon::Close,
         ),
@@ -245,6 +245,7 @@ impl App {
         sel.set_mode(Mode::Edit);
         sel.target = area.offset(-sel.desk.x, -sel.desk.y);
         sel.pin_target = Some(window as isize);
+        sel.move_region = false;
         sel.pixels = Some((*frame).clone());
         sel.render();
         invalidate(self.overlay);
@@ -256,7 +257,7 @@ impl App {
         label(
             dc,
             Rect::new(11, 0, area.w - 135, BAR),
-            "Снимок",
+            &format!("{} × {}", pin.frame.w, pin.frame.h),
             13,
             true,
             colors.ink,
@@ -273,16 +274,12 @@ impl App {
         }
         fill(dc, Rect::new(0, BAR - 1, area.w, 1), colors.rule);
         for (r, action, icon) in actions(area) {
-            let style = match action {
-                PinAction::Edit => Style::Primary,
-                PinAction::Close => Style::Plain,
-                _ => Style::Quiet,
-            };
+            let style = if matches!(action, PinAction::Copy) { Style::Primary } else { Style::Plain };
             let button = Button::new(r, Action::Close, "", Some(icon), style);
             button.paint(dc, pin.hover, 1.);
         }
         let shown = (pin.image_rect(area).w as f64 / pin.frame.w as f64 * 100.).round();
-        let scale = Rect::new(39, area.bottom() - FOOT + 4, 48, 29);
+        let scale = Rect::new(39, area.bottom() - FOOT + 6, 48, 32);
         label(
             dc,
             scale,

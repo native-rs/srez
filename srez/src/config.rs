@@ -59,9 +59,9 @@ pub enum Mode {
 impl Mode {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Shot => "Снимок",
-            Self::Edit => "Разметка",
-            Self::Video => "Видео",
+            Self::Shot => "В буфер",
+            Self::Edit => "Снимок",
+            Self::Video => "Запись",
             Self::Scroll => "Прокрутка",
         }
     }
