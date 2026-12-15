@@ -1233,7 +1233,9 @@ impl App {
         {
             IDC_SIZEALL
         } else if selection.drawing.is_none() {
-            if panel.contains(p) || in_menu {
+            if panel.contains(p) || in_menu
+                || Self::mode_bar(selection, panel, bounds, sf).is_some_and(|bar| bar.contains(p))
+            {
                 IDC_ARROW
             } else {
                 selection
@@ -1269,7 +1271,18 @@ impl App {
 
     fn set_mode(&mut self, mode: Mode) {
         if let Some(selection) = self.selection.as_mut() {
-            selection.set_mode(mode);
+            let target = selection.target;
+            let preserve = selection.editing() || selection.area_ready();
+            if selection.mode != mode {
+                selection.set_mode(mode);
+                if preserve {
+                    selection.target = target.intersect(selection.frame_bounds());
+                    if mode == Mode::Edit {
+                        selection.pixels = Some(selection.shot.crop(selection.target));
+                        selection.render();
+                    }
+                }
+            }
         }
         self.config.last_mode = mode;
         self.persist();
@@ -1341,7 +1354,9 @@ impl App {
                 }
                 return;
             }
-            if panel.contains(p) || in_menu {
+            if panel.contains(p) || in_menu
+                || Self::mode_bar(selection, panel, bounds, sf).is_some_and(|bar| bar.contains(p))
+            {
                 return;
             }
             let selection = self.selection.as_mut().unwrap();
@@ -1358,6 +1373,7 @@ impl App {
                             pointer: p,
                             handle,
                         });
+                        invalidate(hwnd);
                     }
                     EditHandle::Shape(index, geometry, handle) => {
                         selection.shape_drag = Some(ShapeDrag {
@@ -1546,6 +1562,7 @@ impl App {
             };
             let (panel, bounds, sf) = self.overlay_position(sel);
             let popover = Self::editor_popover(sel, panel, bounds, sf).map(|(area, _)| area);
+            let mode_bar = Self::mode_bar(sel, panel, bounds, sf);
             let slider = sel.slider_drag;
             let sel = self.selection.as_mut().unwrap();
             let was = sel.hover;
@@ -1576,7 +1593,11 @@ impl App {
                 );
                 if old != sel.target {
                     let damaged = cover(old, sel.target).inset(-ui::scale(sel.scale, 32));
-                    let new_panel = self.overlay_position(self.selection.as_ref().unwrap()).0;
+                    let current = self.selection.as_ref().unwrap();
+                    let (new_panel, screen, scale) = self.overlay_position(current);
+                    for bar in [mode_bar, Self::mode_bar(current, new_panel, screen, scale)].into_iter().flatten() {
+                        invalidate_area(hwnd, bar.inset(-ui::scale(scale, 40)));
+                    }
                     invalidate_area(hwnd, damaged);
                     invalidate_area(hwnd, cover(panel, new_panel).inset(-ui::scale(sf, 39)));
                 }
@@ -1588,7 +1609,11 @@ impl App {
                     Point::new(p.x - offset.x, p.y - offset.y),
                     screen.offset(-sel.desk.x, -sel.desk.y),
                 ));
-                let new = self.overlay_position(self.selection.as_ref().unwrap()).0;
+                let current = self.selection.as_ref().unwrap();
+                let (new, screen, scale) = self.overlay_position(current);
+                for bar in [mode_bar, Self::mode_bar(current, new, screen, scale)].into_iter().flatten() {
+                    invalidate_area(hwnd, bar.inset(-ui::scale(scale, 40)));
+                }
                 invalidate_area(hwnd, cover(panel, new).inset(-ui::scale(sf, 39)));
                 return;
             }
@@ -1662,6 +1687,9 @@ impl App {
                         |(last, width)| capture::stroke_bounds(&[last, point], width),
                     );
                     invalidate_area(hwnd, sel.project_rect(cover(before, after)).inset(-20));
+                }
+                if let Some(bar) = mode_bar.filter(|bar| bar.contains(was) || bar.contains(p)) {
+                    invalidate_area(hwnd, bar.inset(-ui::scale(sf, 39)));
                 }
                 if panel.contains(was) || panel.contains(p) {
                     invalidate_area(hwnd, panel.inset(-ui::scale(sf, 39)));
@@ -1828,6 +1856,13 @@ impl App {
     }
 
     fn act(&mut self, action: Action, p: Point) {
+        // Never silently discard annotations on a change of capture mode.
+        if matches!(action, Action::Video | Action::Scroll | Action::ResetRegion | Action::FullMonitor)
+            && self.selection.as_ref().is_some_and(|s| !s.edits.is_empty())
+        {
+            self.notice("Сначала сохрани снимок или отмени разметку через Ctrl+Z.");
+            return;
+        }
         match action {
             Action::MoveRegion => {
                 if let Some(sel) = self.selection.as_mut() {
@@ -1839,6 +1874,10 @@ impl App {
             Action::ResetRegion => {
                 if let Some(sel) = self.selection.as_mut() {
                     sel.target = Rect::default();
+                    sel.pixels = None;
+                    sel.rendered = None;
+                    sel.toolbar_position = None;
+                    sel.move_region = false;
                 }
                 invalidate(self.overlay);
             }
@@ -1851,6 +1890,15 @@ impl App {
                             .map_or(sel.panel_monitor, |(_, screen)| screen)
                     };
                     sel.target = sel.drag_monitor;
+                    if sel.mode == Mode::Shot {
+                        let frame = sel.shot.crop(sel.target);
+                        self.finish_image(frame);
+                        return;
+                    }
+                    if sel.mode == Mode::Edit {
+                        sel.pixels = Some(sel.shot.crop(sel.target));
+                        sel.render();
+                    }
                 }
                 invalidate(self.overlay);
             }
@@ -2176,6 +2224,14 @@ impl App {
                     self.act(action, Point::default());
                     return true;
                 }
+            }
+            if key == VK_RETURN && self.selection.as_ref().is_some_and(|sel| {
+                sel.editing() && sel.drawing.is_none() && sel.region_drag.is_none()
+                    && sel.shape_drag.is_none() && sel.editor_menu.is_none()
+            }) {
+                let pinned = self.selection.as_ref().unwrap().pin_target.is_some();
+                self.act(if pinned { Action::Pin } else { Action::CopyShot }, Point::default());
+                return true;
             }
             if key == VK_RETURN && self.selection.as_ref().is_some_and(Selection::area_ready) {
                 if self

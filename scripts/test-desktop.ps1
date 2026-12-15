@@ -285,7 +285,7 @@ function Start-Capture {
     Message $service 32779
     Wait-Until 'capture overlay opens' { Visible 'overlay' }
 }
-function Select-Mode($buttonX, $toolbarWidth = 544, $toolbarY = 38) {
+function Select-Mode($buttonX, $toolbarWidth = 464, $toolbarY = 35) {
     $left = [int][Math]::Floor(($screen.Width - $toolbarWidth) / 2)
     [SrezDesktop]::Click($sx + $left + $buttonX, $sy + $toolbarY)
     Start-Sleep -Milliseconds 200
@@ -392,7 +392,7 @@ try {
 
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
     Start-Capture
-    $toolbarRegion = [Drawing.Rectangle]::new($sx + [int](($screen.Width - 544) / 2) - 13, $sy + 3, 570, 76)
+    $toolbarRegion = [Drawing.Rectangle]::new($sx + [int](($screen.Width - 464) / 2) - 13, $sy + 3, 490, 66)
     Save-View 'capture' $toolbarRegion
     Select-Area
     $shot = Get-Image $before
@@ -407,32 +407,31 @@ try {
 
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
     Start-Capture
-    Select-Mode 484
+    Select-Mode 404
     $repeat = Get-Image $before
     if ($repeat[0] -ne $shot[0] -or $repeat[1] -ne $shot[1]) { throw 'Repeat capture dimensions changed.' }
 
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
     Start-Capture
-    Select-Mode 190
+    Select-Mode 77
     Select-Area
-    $panelX = [int](($left + $right - 614) / 2)
+    $panelX = [int](($left + $right - 596) / 2)
     $panelY = $bottom + 13
-    Save-View 'editor' ([Drawing.Rectangle]::new($panelX - 1, $top - 7, 616, $panelY - $top + 60))
-    [SrezDesktop]::Click($panelX + 103, $panelY + 26)
-    $menuY = $panelY + 52 + 7
+    Save-View 'editor' ([Drawing.Rectangle]::new($panelX - 1, $top - 91, 598, $panelY - $top + 140))
+    [SrezDesktop]::Click($panelX + 85, $panelY + 22)
+    $menuY = $panelY + 44 + 7
     if ($menuY + 140 -gt $screen.Bottom) { $menuY = $panelY - 7 - 140 }
-    [SrezDesktop]::Click($panelX + 103, $menuY + 32 + 34 + 16)
+    [SrezDesktop]::Click($panelX + 85, $menuY + 32 + 34 + 16)
     [SrezDesktop]::Drag($left + 30, $top + 40, $left + 230, $top + 60)
-    [SrezDesktop]::Click($panelX + 523, $panelY + 26)
+    [SrezDesktop]::Click($panelX + 523, $panelY + 22)
     $edit = Get-Image $before
     if ($edit[2] -eq $shot[2]) { throw 'Annotated image is identical to original.' }
 
     Write-Host 'Settings, screenshot, repeat, pin and brush menu passed.'
     Start-Capture
-    Select-Mode 292
+    Select-Mode 174
     Select-Area
-    $videoX = $sx + [int][Math]::Floor(($screen.Width - 544) / 2)
-    [SrezDesktop]::Click($videoX + 463, $sy + 132)
+    [SrezDesktop]::Click($left + 40 + 379, $bottom + 35)
     Wait-Until 'recording bar appears' { Recorder-Visible }
     $fixture.Animate($true)
     $bar = [SrezDesktop]::Bounds((Get-Window 'recorder'))
@@ -486,10 +485,9 @@ try {
     Wait-Until 'preview closes' { !(Visible 'preview') }
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
     Start-Capture
-    Select-Mode 397
+    Select-Mode 245
     Select-Area
-    $scrollX = $sx + [int][Math]::Floor(($screen.Width - 544) / 2)
-    [SrezDesktop]::Click($scrollX + 457, $sy + 87)
+    [SrezDesktop]::Click($left + 40 + 379, $bottom + 35)
     Wait-Until 'scrolling capture yields a clipboard image' {
         [SrezDesktop]::GetClipboardSequenceNumber() -ne $before
     } 25

@@ -125,7 +125,7 @@ impl Default for Config {
                 mods: Hotkey::CTRL | Hotkey::SHIFT,
                 key: 0x78,
             }),
-            default_mode: Mode::Shot,
+            default_mode: Mode::Edit,
             remember_mode: true,
             editing_version: 1,
             stroke_width: 4,
@@ -135,7 +135,7 @@ impl Default for Config {
             palette_version: 2,
             mark_color: crate::capture::COLORS[0],
             custom_color: (194, 68, 46),
-            last_mode: Mode::Shot,
+            last_mode: Mode::Edit,
             folder: home.join("Videos").join("Срез"),
             fps: 30,
             cursor: true,
@@ -345,6 +345,13 @@ mod tests {
         assert_eq!(data["extra"]["value"], true);
         assert_eq!(data["fps"], 60);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn new_profiles_open_the_editor_and_keep_existing_quick_capture() {
+        assert_eq!(Config::default().startup_mode(), Mode::Edit);
+        let prior: Config = serde_json::from_str(r#"{"last_mode":"Shot","remember_mode":true}"#).unwrap();
+        assert_eq!(prior.startup_mode(), Mode::Shot);
     }
 
     #[test]

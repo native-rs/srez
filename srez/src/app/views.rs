@@ -3,12 +3,9 @@ use super::*;
 use crate::ui::{Button, Icon, Style, ToolGroup};
 use windows_sys::Win32::Graphics::Gdi::HDC;
 
-const CAPTURE_WIDTH: i32 = 544;
-const CAPTURE_HEIGHT: i32 = 52;
-const EDIT_WIDTH: i32 = 614;
-const EDIT_HEIGHT: i32 = 52;
-const VIDEO_HEIGHT: i32 = 148;
-const SCROLL_HEIGHT: i32 = 103;
+const CAPTURE_WIDTH: i32 = 464;
+const EDIT_WIDTH: i32 = 596;
+const BAR_HEIGHT: i32 = 44;
 
 pub(super) const PREVIEW_WIDTH: i32 = 718;
 pub(super) const PREVIEW_HEIGHT: i32 = 598;
@@ -26,15 +23,8 @@ impl App {
         } else {
             CAPTURE_WIDTH
         };
-        let height = if sel.editing() {
-            EDIT_HEIGHT
-        } else {
-            match sel.mode {
-                Mode::Video => VIDEO_HEIGHT,
-                Mode::Scroll => SCROLL_HEIGHT,
-                _ => CAPTURE_HEIGHT,
-            }
-        };
+        let height = BAR_HEIGHT;
+        let anchored = sel.editing() || sel.area_ready();
         let editor_screen = || {
             let global = sel.target.offset(sel.desk.x, sel.desk.y);
             let (_, screen, _) =
@@ -43,7 +33,7 @@ impl App {
         };
         let screen = sel.toolbar_position.map_or_else(
             || {
-                if sel.editing() {
+                if anchored {
                     editor_screen()
                 } else {
                     sel.panel_monitor
@@ -62,7 +52,7 @@ impl App {
             .min((screen.h - 16).max(1) as f32 / placement_height as f32);
         let s = |x| ui::scale(sf, x);
         let position = capture::placed_toolbar(
-            sel.editing().then_some(sel.target),
+            anchored.then_some(sel.target),
             screen,
             (s(width), s(height)),
             s(13),
@@ -71,201 +61,110 @@ impl App {
         (position, screen, sf)
     }
 
+    // The mode bar and the command bar share geometry for painting and hit testing.
+    // The editor menu is always anchored to the command bar.
+    pub(super) fn mode_bar(sel: &Selection, panel: Rect, bounds: Rect, sf: f32) -> Option<Rect> {
+        if sel.editor_menu.is_some() || sel.pin_target.is_some() || !(sel.editing() || sel.area_ready()) {
+            return None;
+        }
+        let s = |d| ui::scale(sf, d);
+        let w = s(CAPTURE_WIDTH);
+        let h = s(44);
+        let visible = sel.target.intersect(bounds);
+        let x = (visible.x + (visible.w - w) / 2)
+            .clamp(bounds.x, (bounds.right() - w).max(bounds.x));
+        let positions = [
+            visible.y - s(86),
+            visible.bottom() + s(13),
+            bounds.y + s(8),
+            bounds.bottom() - h - s(8),
+        ];
+        positions.into_iter().find_map(|y| {
+            let r = Rect::new(x, y, w, h);
+            (y >= bounds.y && r.bottom() <= bounds.bottom()
+                && (r.bottom() + s(4) <= panel.y || y >= panel.bottom() + s(4))).then_some(r)
+        })
+    }
+
     pub(super) fn overlay_layout(&self, sel: &Selection) -> (Rect, Vec<Button>) {
         let (panel, bounds, sf) = self.overlay_position(sel);
         let s = |x| ui::scale(sf, x);
-        let item = |x, y, w, h| Rect::new(panel.x + s(x), panel.y + s(y), s(w), s(h));
         let mut buttons = Vec::new();
-        let mut add = |rect, action, title, icon, style| {
-            buttons.push(Button::new(rect, action, title, icon, style));
+        let active = |selected| if selected { Style::Active } else { Style::Plain };
+        let mut add = |bar: Rect, x, w, action, title, icon, style| {
+            let r = Rect::new(bar.x + s(x), bar.y + s(6), s(w), s(32));
+            buttons.push(Button::new(r, action, title, icon, style));
         };
-        let active = |selected| {
-            if selected {
-                Style::Active
-            } else {
-                Style::Segment
+        let secondary = Self::mode_bar(sel, panel, bounds, sf);
+        let ready = sel.editing() || sel.area_ready();
+        if let Some(bar) = secondary.or_else(|| (!ready).then_some(panel)) {
+            if !ready {
+                add(bar, 5, 23, Action::MovePanel, "", Some(Icon::Grip), Style::Plain);
             }
-        };
-        add(
-            item(6, 8, 24, 36),
-            Action::MovePanel,
-            "",
-            Some(Icon::Grip),
-            Style::Plain,
-        );
+            add(bar, 30, 94, Action::Edit, "Снимок", Some(Icon::Shot), active(sel.mode == Mode::Edit));
+            add(bar, 127, 91, Action::Video, "Запись", Some(Icon::Video), active(sel.mode == Mode::Video));
+            add(bar, 227, 36, Action::Scroll, "", Some(Icon::Scroll), active(sel.mode == Mode::Scroll));
+            if ready {
+                add(bar, 266, 84, Action::ResetRegion, "Область", None, Style::Plain);
+            } else {
+                add(bar, 266, 84, Action::Shot, "В буфер", None, active(sel.mode == Mode::Shot));
+            }
+            add(bar, 353, 32, Action::FullMonitor, "", Some(Icon::Fit), Style::Plain);
+            if self.show_repeat_control(sel) {
+                add(bar, 388, 32, Action::RepeatShot, "", Some(Icon::Repeat), Style::Plain);
+            }
+            add(bar, 426, 32, Action::Close, "", Some(Icon::Close), Style::Plain);
+        }
+        if ready {
+            add(panel, 5, 22, Action::MovePanel, "", Some(Icon::Grip), Style::Plain);
+        }
         if sel.editing() {
-            if sel.pin_target.is_none() {
-                add(
-                    item(37, 8, 33, 36),
-                    Action::MoveRegion,
-                    "",
-                    Some(Icon::MoveRegion),
-                    active(sel.move_region),
-                );
+            let pinned = sel.pin_target.is_some();
+            if !pinned {
+                add(panel, 28, 32, Action::MoveRegion, "", Some(Icon::MoveRegion), active(sel.move_region));
+            } else {
+                add(panel, 28, 32, Action::Close, "", Some(Icon::Close), Style::Plain);
             }
             for (x, group) in [
-                (81, ToolGroup::Brushes),
-                (130, ToolGroup::Shapes),
-                (179, ToolGroup::Redaction),
+                (63, ToolGroup::Brushes),
+                (145, ToolGroup::Shapes),
+                (192, ToolGroup::Redaction),
             ] {
                 let menu = EditorMenu::Tools(group);
-                let current = group.tools().contains(&sel.tool);
+                let current = group.tools().contains(&sel.tool) && sel.tool != Tool::Arrow;
                 let icon = if current { sel.tool } else { group.tools()[0] };
                 let selected = sel.editor_menu == Some(menu) || (!sel.move_region && current);
-                add(
-                    item(x, 8, 44, 36),
-                    Action::EditorMenu(menu),
-                    "",
-                    Some(icon.into()),
-                    active(selected),
-                );
+                add(panel, x, 44, Action::EditorMenu(menu), "", Some(icon.into()), active(selected));
             }
-            for (x, tool) in [(227, Tool::Text), (263, Tool::Badge)] {
-                add(
-                    item(x, 8, 34, 36),
-                    Action::Tool(tool),
-                    "",
-                    Some(tool.into()),
-                    active(!sel.move_region && sel.tool == tool),
-                );
+            for (x, tool) in [(110, Tool::Arrow), (239, Tool::Text), (274, Tool::Badge)] {
+                add(panel, x, 32, Action::Tool(tool), "", Some(tool.into()),
+                    active(!sel.move_region && sel.tool == tool));
             }
             let appearance = EditorMenu::Appearance;
-            add(
-                item(307, 8, 38, 36),
-                Action::EditorMenu(appearance),
-                "",
-                Some(Icon::Palette),
-                active(sel.editor_menu == Some(appearance)),
-            );
-            let pinned = sel.pin_target.is_some();
-            for (x, action, icon) in [
-                (360, Action::Undo, Icon::Undo),
-                (397, Action::SaveShot, Icon::Save),
-                (
-                    434,
-                    if pinned {
-                        Action::CopyShot
-                    } else {
-                        Action::Pin
-                    },
-                    if pinned { Icon::Copy } else { Icon::Pin },
-                ),
-            ] {
-                add(item(x, 8, 33, 36), action, "", Some(icon), Style::Plain);
-            }
-            add(
-                item(474, 8, 100, 36),
-                if pinned {
-                    Action::Pin
-                } else {
-                    Action::CopyShot
-                },
-                if pinned {
-                    "Готово"
-                } else {
-                    "В буфер"
-                },
-                Some(if pinned { Icon::Confirm } else { Icon::Copy }),
-                Style::Primary,
-            );
-            add(
-                item(579, 8, 29, 36),
-                Action::Close,
-                "",
-                Some(Icon::Close),
-                Style::Plain,
-            );
+            add(panel, 309, 32, Action::EditorMenu(appearance), "", Some(Icon::Palette),
+                active(sel.editor_menu == Some(appearance)));
+            add(panel, 350, 32, Action::Undo, "", Some(Icon::Undo), Style::Plain);
+            add(panel, 391, 32, if pinned { Action::CopyShot } else { Action::Pin }, "",
+                Some(if pinned { Icon::Copy } else { Icon::Pin }), Style::Plain);
+            add(panel, 426, 32, Action::SaveShot, "", Some(Icon::Save), Style::Plain);
+            add(panel, 461, 129, if pinned { Action::Pin } else { Action::CopyShot },
+                if pinned { "Готово" } else { "Копировать" },
+                Some(if pinned { Icon::Confirm } else { Icon::Copy }), Style::Primary);
             if let Some((popover, menu)) = Self::editor_popover(sel, panel, bounds, sf) {
                 Self::editor_menu_buttons(&mut buttons, sel, popover, menu, sf);
             }
-        } else {
-            for (x, w, mode, action, title, icon) in [
-                (39, 93, Mode::Shot, Action::Shot, "Снимок", Icon::Shot),
-                (136, 108, Mode::Edit, Action::Edit, "Разметка", Icon::Pen),
-                (248, 83, Mode::Video, Action::Video, "Видео", Icon::Video),
-                (
-                    335,
-                    130,
-                    Mode::Scroll,
-                    Action::Scroll,
-                    "Прокрутка",
-                    Icon::Scroll,
-                ),
-            ] {
-                add(
-                    item(x, 8, w, 36),
-                    action,
-                    title,
-                    Some(icon),
-                    active(sel.mode == mode),
-                );
-            }
-            if self.show_repeat_control(sel) {
-                add(
-                    item(467, 8, 33, 36),
-                    Action::RepeatShot,
-                    "",
-                    Some(Icon::Repeat),
-                    Style::Plain,
-                );
-            }
-            add(
-                item(507, 8, 30, 36),
-                Action::Close,
-                "",
-                Some(Icon::Close),
-                Style::Plain,
-            );
+        } else if sel.area_ready() {
             if sel.mode == Mode::Video {
-                for (x, w, action, title, icon, selected) in [
-                    (12, 108, Action::Mic, "Микрофон", Some(Icon::Mic), sel.mic),
-                    (
-                        124,
-                        132,
-                        Action::Sound,
-                        "Звук системы",
-                        Some(Icon::Sound),
-                        sel.sound,
-                    ),
-                    (261, 80, Action::Cursor, "Курсор", None, self.config.cursor),
-                    (369, 79, Action::VideoFps(30), "30 FPS", None, sel.fps == 30),
-                    (453, 79, Action::VideoFps(60), "60 FPS", None, sel.fps == 60),
-                ] {
-                    add(item(x, 57, w, 34), action, title, icon, active(selected));
+                add(panel, 30, 32, Action::Mic, "", Some(Icon::Mic), active(sel.mic));
+                add(panel, 65, 32, Action::Sound, "", Some(Icon::Sound), active(sel.sound));
+                add(panel, 100, 72, Action::Cursor, "Курсор", None, active(self.config.cursor));
+                for (x, fps) in [(181, 30), (219, 60)] {
+                    add(panel, x, 36, Action::VideoFps(fps), if fps == 30 { "30" } else { "60" },
+                        None, active(sel.fps == fps));
                 }
-                add(
-                    item(12, 101, 135, 35),
-                    Action::FullMonitor,
-                    "Весь монитор",
-                    Some(Icon::Fit),
-                    Style::Quiet,
-                );
-                if sel.target.w > 0 && sel.target.h > 0 {
-                    add(
-                        item(151, 101, 95, 35),
-                        Action::ResetRegion,
-                        "Сбросить",
-                        None,
-                        Style::Plain,
-                    );
-                }
-                if sel.area_ready() {
-                    add(
-                        item(393, 101, 139, 35),
-                        Action::Start,
-                        "Записать",
-                        Some(Icon::Video),
-                        Style::Primary,
-                    );
-                }
-            } else if sel.mode == Mode::Scroll && sel.area_ready() {
-                add(
-                    item(382, 58, 150, 33),
-                    Action::BeginScroll,
-                    "Снять страницу",
-                    Some(Icon::Scroll),
-                    Style::Primary,
-                );
+                add(panel, 300, 158, Action::Start, "Начать запись", Some(Icon::Video), Style::Primary);
+            } else {
+                add(panel, 300, 158, Action::BeginScroll, "Снять страницу", Some(Icon::Scroll), Style::Primary);
             }
         }
         (panel, buttons)
@@ -282,9 +181,9 @@ impl App {
         let (anchor, width, height) = match menu {
             EditorMenu::Tools(group) => {
                 let x = match group {
-                    ToolGroup::Brushes => 104,
-                    ToolGroup::Shapes => 152,
-                    ToolGroup::Redaction => 200,
+                    ToolGroup::Brushes => 85,
+                    ToolGroup::Shapes => 167,
+                    ToolGroup::Redaction => 214,
                 };
                 (x, 192, 38 + 34 * group.tools().len() as i32)
             }
@@ -293,7 +192,7 @@ impl App {
                     .into_iter()
                     .filter(|&action| slider_row(sel.tool, action).is_some())
                     .count() as i32;
-                (327, 266, 76 + 35 * rows)
+                (325, 266, 76 + 35 * rows)
             }
         };
         let w = s(width);
@@ -763,28 +662,22 @@ impl App {
                     RestoreDC(dc, saved);
                 }
             }
-            if !sel.editing() && sel.mode != Mode::Video && target.w >= s(40) {
-                let w = s(120);
-                let x = (target.right() - w).max(area.x);
-                let below = target.bottom() + s(8);
-                let y = if below + s(24) <= area.bottom() {
-                    below
+            if sel.pin_target.is_none() && sel.drawing.is_none() {
+                let w = s(112).min(area.w);
+                let x = target.x.clamp(area.x, area.right() - w);
+                let y = if target.y >= area.y + s(36) {
+                    target.y - s(34)
                 } else {
-                    target.y - s(32)
+                    target.y + s(9)
                 };
                 let tag = Rect::new(x, y, w, s(24));
-                if area.intersect(tag) == tag {
-                    round(dc, tag, s(6), colors.paper, colors.rule);
-                    label(
-                        dc,
-                        tag,
-                        &format!("{} × {} px", target.w, target.h),
-                        s(12),
-                        true,
-                        colors.ink,
-                        true,
-                    );
-                }
+                let (width, height) = if sel.mode == Mode::Video {
+                    (target.w & !1, target.h & !1)
+                } else {
+                    (target.w, target.h)
+                };
+                round(dc, tag, s(5), srez_ui::GRAPHITE, srez_ui::GRAPHITE);
+                label(dc, tag, &format!("{width} × {height}"), s(12), false, srez_ui::WHITE, true);
             }
         }
         if sel.drawing.is_some()
@@ -800,24 +693,27 @@ impl App {
         let s = |x| ui::scale(sf, x);
         let menu = Self::editor_popover(sel, panel, bounds, sf);
         round(dc, panel, s(8), colors.paper, colors.rule);
-        let divider = |x| {
-            fill(
-                dc,
-                Rect::new(panel.x + s(x), panel.y + s(12), 1, s(28)),
-                colors.rule,
-            )
+        let mode_bar = Self::mode_bar(sel, panel, bounds, sf);
+        let divider = |bar: Rect, x| {
+            fill(dc, Rect::new(bar.x + s(x), bar.y + s(13), 1, s(18)), colors.rule);
         };
-        divider(33);
+        if let Some(bar) = mode_bar {
+            round(dc, bar, s(8), colors.paper, colors.rule);
+        }
+        if let Some(bar) = mode_bar.or_else(|| (!(sel.editing() || sel.area_ready())).then_some(panel)) {
+            divider(bar, 222);
+            divider(bar, 423);
+        }
         if sel.editing() {
-            divider(76);
-            divider(301);
-            divider(351);
-        } else if matches!(sel.mode, Mode::Video | Mode::Scroll) {
-            fill(
-                dc,
-                Rect::new(panel.x + s(10), panel.y + s(50), panel.w - s(20), 1),
-                colors.rule,
-            );
+            divider(panel, 345);
+            divider(panel, 386);
+        } else if sel.area_ready() && sel.mode == Mode::Video {
+            divider(panel, 176);
+            label(dc, Rect::new(panel.x + s(256), panel.y, s(40), panel.h),
+                "FPS", s(12), false, colors.muted, true);
+        } else if sel.area_ready() && sel.mode == Mode::Scroll {
+            label(dc, Rect::new(panel.x + s(34), panel.y, s(256), panel.h),
+                "Снимок с прокруткой", s(13), false, colors.muted, false);
         }
         if let Some((popover, kind)) = menu {
             round(dc, popover, s(8), colors.paper, colors.rule);
@@ -838,46 +734,8 @@ impl App {
                 button.paint(dc, sel.hover, sf);
             }
         }
-        if sel.mode == Mode::Video && !sel.editing() {
-            fill(
-                dc,
-                Rect::new(panel.x + s(12), panel.y + s(95), panel.w - s(24), 1),
-                colors.rule,
-            );
-            if sel.area_ready() {
-                label(
-                    dc,
-                    Rect::new(panel.x + s(266), panel.y + s(101), s(123), s(35)),
-                    &format!("{} × {} px", target.w & !1, target.h & !1),
-                    s(12),
-                    false,
-                    colors.muted,
-                    false,
-                );
-            } else {
-                let unavailable = Rect::new(panel.x + s(393), panel.y + s(101), s(139), s(35));
-                round(dc, unavailable, s(10), colors.channel, colors.rule);
-                label(dc, unavailable, "Выдели область", s(12), false, colors.muted, true);
-            }
-        }
-        if sel.mode == Mode::Scroll && !sel.editing() {
-            let help = if sel.area_ready() {
-                "Прокрутка начинается с выделенной области"
-            } else {
-                "Выдели видимую часть страницы"
-            };
-            label(
-                dc,
-                Rect::new(panel.x + s(16), panel.y + s(58), s(365), s(34)),
-                help,
-                s(13),
-                false,
-                colors.muted,
-                false,
-            );
-        }
         if sel.editing() {
-            let tint = Rect::new(panel.x + s(318), panel.y + s(39), s(17), s(2));
+            let tint = Rect::new(panel.x + s(317), panel.y + s(34), s(16), s(2));
             round(dc, tint, s(1), sel.color, sel.color);
             if let Some((popover, EditorMenu::Appearance)) = menu {
                 Self::paint_appearance(dc, sel, popover, sf);
@@ -889,6 +747,13 @@ impl App {
         let caption = ui::hit(&buttons, sel.hover).and_then(|action| match action {
             Action::Shot => Some("Выделить и скопировать"),
             Action::Edit => Some("Снимок с разметкой"),
+            Action::Video => Some("Запись экрана"),
+            Action::Mic if sel.mic => Some("Выключить микрофон"),
+            Action::Mic => Some("Включить микрофон"),
+            Action::Sound if sel.sound => Some("Выключить звук системы"),
+            Action::Sound => Some("Включить звук системы"),
+            Action::FullMonitor => Some("Весь монитор"),
+            Action::ResetRegion => Some("Выделить заново"),
             Action::Scroll => Some("Длинный снимок страницы"),
             Action::RepeatShot => Some("Снять ту же область · R"),
             Action::MovePanel => Some("Перетащить панель"),
@@ -906,13 +771,14 @@ impl App {
             _ => None,
         });
         if let Some(caption) = caption {
-            let below = panel.bottom() + s(7);
+            let bar = mode_bar.filter(|r| r.contains(sel.hover)).unwrap_or(panel);
+            let below = bar.bottom() + s(7);
             let y = if below + s(28) <= bounds.bottom() {
                 below
             } else {
-                (panel.y - s(35)).max(bounds.y)
+                (bar.y - s(35)).max(bounds.y)
             };
-            let bubble = Rect::new(panel.x + (panel.w - s(204)) / 2, y, s(204), s(28));
+            let bubble = Rect::new(bar.x + (bar.w - s(204)) / 2, y, s(204), s(28));
             round(dc, bubble, s(6), colors.paper, colors.rule);
             label(dc, bubble, caption, s(12), false, colors.ink, true);
         }
