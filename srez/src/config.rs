@@ -206,7 +206,8 @@ impl Config {
         config.blur_width = config.blur_width.clamp(8, 160);
         config.blur_strength = config.blur_strength.clamp(3, 40);
         if config.editing_version == 0 {
-            config.remember_mode = true;
+            // Preserve a saved fixed startup mode. Profiles without this key
+            // already inherit the current default from serde.
             config.editing_version = 1;
         }
         config.migrate_palette();
@@ -352,6 +353,16 @@ mod tests {
         assert_eq!(Config::default().startup_mode(), Mode::Edit);
         let prior: Config = serde_json::from_str(r#"{"last_mode":"Shot","remember_mode":true}"#).unwrap();
         assert_eq!(prior.startup_mode(), Mode::Shot);
+    }
+
+    #[test]
+    fn migration_keeps_explicit_quick_capture_without_a_last_mode() {
+        let path = std::env::temp_dir().join(format!("srez-mode-{}.json", std::process::id()));
+        std::fs::write(&path, r#"{"default_mode":"Shot","remember_mode":false}"#).unwrap();
+        let config = Config::load(&path);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(config.startup_mode(), Mode::Shot);
+        assert!(!config.remember_mode);
     }
 
     #[test]
