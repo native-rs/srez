@@ -93,16 +93,13 @@ pub enum Icon {
     Blur,
     BlurBrush,
     Mask,
-    Pin,
     Copy,
     Save,
     Undo,
-    Repeat,
     Close,
     Mic,
     Sound,
     Stop,
-    Grip,
     MoveRegion,
     Plus,
     Palette,
@@ -192,11 +189,9 @@ pub struct Button {
 #[derive(Clone, Copy)]
 pub enum Style {
     Plain,
-    Segment,
     Active,
     Primary,
     Quiet,
-    Danger,
     Swatch(Color),
 }
 impl Button {
@@ -221,12 +216,11 @@ impl Button {
         let over = self.area.contains(hover);
         let style = self.style;
         let (bg, edge, fg) = match style {
-            Style::Plain | Style::Segment if over => (colors.wash, colors.wash, colors.accent),
-            Style::Plain | Style::Segment => (colors.paper, colors.paper, colors.ink),
+            Style::Plain if over => (colors.wash, colors.wash, colors.accent),
+            Style::Plain => (colors.paper, colors.paper, colors.ink),
             Style::Active => (colors.tint, colors.tint, colors.accent),
             Style::Primary => (if over { colors.accent_hover } else { colors.accent }, colors.accent, colors.white),
             Style::Quiet => (if over { colors.wash } else { colors.paper }, colors.rule, colors.ink),
-            Style::Danger => (colors.danger_wash, if over { colors.danger } else { colors.danger_wash }, colors.danger),
             Style::Swatch(c) => (c, if over { colors.ink } else { colors.rule }, colors.ink),
         };
         let r = self.area;
@@ -305,28 +299,15 @@ impl Icon {
             Self::Folder => "folder_open",
             Self::Text => "text_t",
             Self::Scroll => "arrow_down",
-            Self::Repeat => "arrow_counterclockwise",
-            Self::Pin => "pin",
             Self::Fit => "arrow_expand",
             Self::Plus => "zoom_in",
             Self::Minus => "zoom_out",
             Self::Confirm => "checkmark",
             Self::Highlight | Self::Line => "edit",
             Self::Badge | Self::Ellipse => "record",
-            Self::Grip => "more_horizontal",
             Self::Palette => "settings",
         }
     }
-}
-
-pub fn draw_icon(dc: HDC, icon: Icon, r: Rect, ink: Color, background: Color) {
-    let Some(mut surface) = Canvas::with_background(
-        r.w.max(1) as u32, r.h.max(1) as u32, 16, 16, background,
-    ) else { return };
-    if let Some(glyph) = crate::glyphs::icon(icon.name(), r.w.max(1) as u32, ink) {
-        surface.picture(Area(0, 0, 16, 16), &glyph);
-    }
-    blit(dc, &frame_from_rgba(surface.finish()), r);
 }
 
 // Composite on the existing dimmed desktop. Only the screen DC receives

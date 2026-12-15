@@ -100,6 +100,10 @@ public static class SrezDesktop
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
     private static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, UIntPtr w, string value,
         uint flags, uint timeout, out UIntPtr result);
+    public static bool Key(IntPtr window, uint key)
+    {
+        return PostMessage(window, 0x0100, new UIntPtr(key), IntPtr.Zero);
+    }
     public static bool PressEnter(IntPtr window)
     {
         return PostMessage(window, 0x0100, new UIntPtr(13u), IntPtr.Zero);
@@ -407,7 +411,7 @@ try {
 
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
     Start-Capture
-    [void][SrezDesktop]::PostMessage((Get-Window 'overlay'), 0x0100, [UIntPtr]82, [IntPtr]::Zero)
+    if (![SrezDesktop]::Key((Get-Window 'overlay'), 82)) { throw 'Cannot send capture shortcut' }
     $repeat = Get-Image $before
     if ($repeat[0] -ne $shot[0] -or $repeat[1] -ne $shot[1]) { throw 'Repeat capture dimensions changed.' }
 
@@ -491,7 +495,7 @@ try {
     Wait-Until 'preview closes' { !(Visible 'preview') }
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
     Start-Capture
-    [void][SrezDesktop]::PostMessage((Get-Window 'overlay'), 0x0100, [UIntPtr]76, [IntPtr]::Zero)
+    if (![SrezDesktop]::Key((Get-Window 'overlay'), 76)) { throw 'Cannot send capture shortcut' }
     Start-Sleep -Milliseconds 200
     Select-Area
     [SrezDesktop]::Click($left + 312, $bottom + 35)
