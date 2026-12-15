@@ -868,6 +868,26 @@ impl App {
                 Some(1)
             }
             WM_KEYDOWN | WM_SYSKEYDOWN if self.key(hwnd, w as u16) => Some(0),
+            WM_ACTIVATE
+                if hwnd == self.overlay
+                    && (w & 0xffff) == WA_INACTIVE as usize
+                    && self.selection.is_some()
+                    && self.input.is_none() =>
+            {
+                unsafe {
+                    SetWindowPos(
+                        self.overlay,
+                        HWND_TOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                }
+                foreground(self.overlay);
+                Some(0)
+            }
             WM_NCHITTEST if self.recording_shades.contains(&hwnd) => Some(HTTRANSPARENT as LRESULT),
             WM_NCHITTEST
                 if hwnd == self.settings
@@ -1211,6 +1231,7 @@ impl App {
             sound: self.config.sound,
             hover: p.offset_for(desk),
         });
+        hotkey::set_capturing(true);
         place(self.overlay, desk, true);
         foreground(self.overlay);
         self.overlay_cursor(p.offset_for(desk));
@@ -1251,6 +1272,7 @@ impl App {
     }
 
     fn close_capture(&mut self) {
+        hotkey::set_capturing(false);
         if self
             .input
             .as_ref()

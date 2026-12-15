@@ -14,6 +14,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 static HWND_TARGET: AtomicIsize = AtomicIsize::new(0);
 static PRIMARY: AtomicBool = AtomicBool::new(false);
 static LEARN: AtomicBool = AtomicBool::new(false);
+static CAPTURING: AtomicBool = AtomicBool::new(false);
 thread_local! { static ACTIVE:Cell<u32>=const{Cell::new(0)}; }
 
 pub fn enable(on: bool) {
@@ -21,6 +22,9 @@ pub fn enable(on: bool) {
 }
 pub fn listen(on: bool) {
     LEARN.store(on, Ordering::Relaxed);
+}
+pub fn set_capturing(on: bool) {
+    CAPTURING.store(on, Ordering::Relaxed);
 }
 pub fn start(hwnd: HWND) -> bool {
     HWND_TARGET.store(hwnd as isize, Ordering::Relaxed);
@@ -64,59 +68,71 @@ unsafe extern "system" fn handler(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     }
     let learn = LEARN.load(Ordering::Relaxed);
     let primary = PRIMARY.load(Ordering::Relaxed);
-    if !down || (!learn && (!primary || key != u32::from(Hotkey::CAPTURE.key))) {
-        return pass();
-    }
     let is_down = |k: u16| GetAsyncKeyState(i32::from(k)) < 0;
-    let mut mods = 0;
-    if is_down(VK_LWIN) || is_down(VK_RWIN) {
-        mods |= Hotkey::WIN;
-    }
-    if is_down(VK_SHIFT) {
-        mods |= Hotkey::SHIFT;
-    }
-    if is_down(VK_CONTROL) {
-        mods |= Hotkey::CTRL;
-    }
-    if is_down(VK_MENU) {
-        mods |= Hotkey::ALT;
-    }
-    let combo = Hotkey {
-        mods,
-        key: key as u8,
-    };
-    if learn && key == u32::from(VK_ESCAPE) {
-        return pass();
-    }
-    if (learn && combo.allowed()) || (primary && combo == Hotkey::CAPTURE) {
-        ACTIVE.with(|s| s.set(key));
-        let target = HWND_TARGET.load(Ordering::Relaxed) as HWND;
-        PostMessageW(
-            target,
-            if learn { REMAP } else { START },
-            ((mods as usize) << 8) | key as usize,
-            0,
-        );
-        if mods & Hotkey::WIN != 0 {
-            let input = |flags| INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wVk: 0xe8,
-                        wScan: 0,
-                        dwFlags: flags,
-                        time: 0,
-                        dwExtraInfo: 0,
-                    },
-                },
-            };
-            SendInput(
-                2,
-                [input(0), input(KEYEVENTF_KEYUP)].as_ptr(),
-                size_of::<INPUT>() as i32,
-            );
+    if down && (learn || (primary && key == u32::from(Hotkey::CAPTURE.key))) {
+        let mut mods = 0;
+        if is_down(VK_LWIN) || is_down(VK_RWIN) {
+            mods |= Hotkey::WIN;
         }
-        return 1;
+        if is_down(VK_SHIFT) {
+            mods |= Hotkey::SHIFT;
+        }
+        if is_down(VK_CONTROL) {
+            mods |= Hotkey::CTRL;
+        }
+        if is_down(VK_MENU) {
+            mods |= Hotkey::ALT;
+        }
+        let combo = Hotkey {
+            mods,
+            key: key as u8,
+        };
+        if learn && key == u32::from(VK_ESCAPE) {
+            return pass();
+        }
+        if (learn && combo.allowed()) || (primary && combo == Hotkey::CAPTURE) {
+            ACTIVE.with(|s| s.set(key));
+            let target = HWND_TARGET.load(Ordering::Relaxed) as HWND;
+            PostMessageW(
+                target,
+                if learn { REMAP } else { START },
+                ((mods as usize) << 8) | key as usize,
+                0,
+            );
+            if mods & Hotkey::WIN != 0 {
+                let input = |flags| INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 {
+                        ki: KEYBDINPUT {
+                            wVk: 0xe8,
+                            wScan: 0,
+                            dwFlags: flags,
+                            time: 0,
+                            dwExtraInfo: 0,
+                        },
+                    },
+                };
+                SendInput(
+                    2,
+                    [input(0), input(KEYEVENTF_KEYUP)].as_ptr(),
+                    size_of::<INPUT>() as i32,
+                );
+            }
+            return 1;
+        }
+    }
+    if down && CAPTURING.load(Ordering::Relaxed) {
+        let is_win = key == u32::from(VK_LWIN) || key == u32::from(VK_RWIN);
+        let alt_down = is_down(VK_MENU);
+        let ctrl_down = is_down(VK_CONTROL);
+        let win_down = is_down(VK_LWIN) || is_down(VK_RWIN);
+        let blocked = is_win
+            || (win_down && key != u32::from(VK_ESCAPE))
+            || (alt_down && (key == u32::from(VK_TAB) || key == u32::from(VK_ESCAPE)))
+            || (ctrl_down && key == u32::from(VK_ESCAPE));
+        if blocked {
+            return 1;
+        }
     }
     pass()
 }
