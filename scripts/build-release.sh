@@ -27,10 +27,81 @@ export SREZ_BUILD_JOBS="$(nproc)"
 target=x86_64-pc-windows-gnullvm
 rustup target add "$target"
 cargo fetch --locked --manifest-path srez-setup/Cargo.toml --target "$target"
-cargo build --locked --release --features hub-preview --manifest-path srez/Cargo.toml --target "$target"
-python3 srez-setup/stage.py "$work/ffmpeg/ffmpeg.exe" "$source_archive" "srez/target/$target/release/srez.exe"
+
+# Build into a shared Cargo cache, but copy each executable out before the next
+# feature set overwrites the conventional target/release output path.
+build_app() {
+  local channel="$1" destination="$2"
+  shift 2
+  local messages="$work/$channel.cargo.json"
+  cargo build --locked --release --manifest-path srez/Cargo.toml --target "$target" \
+    --target-dir "$work/app-target" --message-format=json-render-diagnostics "$@" > "$messages"
+  python3 - "$messages" "$channel" "$destination" <<'PY'
+import json
+import shutil
+import sys
+from pathlib import Path
+
+messages, channel, destination = sys.argv[1:]
+with open(messages, encoding="utf-8") as output:
+    binaries = [
+        item for line in output if line.startswith("{")
+        for item in [json.loads(line)]
+        if item.get("reason") == "compiler-artifact" and item.get("executable")
+        and item.get("target", {}).get("name") == "srez" and item["target"]["kind"] == ["bin"]
+    ]
+if len(binaries) != 1:
+    raise SystemExit(f"{channel}: expected one Srez executable, found {len(binaries)}")
+artifact = binaries[0]
+if ("hub-preview" in artifact["features"]) != (channel == "preview"):
+    raise SystemExit(f"{channel}: unexpected features {artifact['features']}")
+shutil.copyfile(Path(artifact["executable"]), destination)
+print(f"{channel} features verified: {artifact['features']}")
+PY
+}
+stable="$work/SrezStable.exe"
+preview="$work/SrezPreview.exe"
+build_app stable "$stable"
+build_app preview "$preview" --features hub-preview
+if cmp -s "$stable" "$preview"; then
+  echo 'Stable and Preview must not use the same executable.' >&2
+  exit 1
+fi
+
+# MSI and the legacy EXE embedding it are only built from the stable executable.
+python3 srez-setup/stage.py "$work/ffmpeg/ffmpeg.exe" "$source_archive" "$stable"
 ./srez-setup/make-msi.sh
 cargo build --locked --release --manifest-path srez-setup/Cargo.toml --target "$target"
-mkdir -p dist
-cp "srez-setup/target/$target/release/srez-setup.exe" "dist/SrezSetup-$version-x64.exe"
-cp srez-setup/payload/srez.msi "dist/Srez-$version-x64.msi"
+mkdir -p dist preview-files
+wrapper="dist/SrezSetup-$version-x64.exe"
+msi="dist/Srez-$version-x64.msi"
+cp "srez-setup/target/$target/release/srez-setup.exe" "$wrapper"
+cp srez-setup/payload/srez.msi "$msi"
+
+# Preview intentionally uses a separate executable. Keep common resources and
+# the published filenames expected by native-setup and Hub unchanged.
+cp "$preview" preview-files/Srez.exe
+cp srez-setup/payload/{ffmpeg.exe,Readme.txt} preview-files/
+cp srez-setup/payload/Srez-Sources.zip preview-files/FFmpeg-sources.zip
+
+# Check the actual shipped payload, not just the intermediate Cargo outputs.
+mkdir "$work/msi-verify"
+msiextract -C "$work/msi-verify" "$msi" >/dev/null
+python3 - "$work/msi-verify" "$stable" "$preview" "$msi" "$wrapper" <<'PY'
+import hashlib
+import pathlib
+import sys
+
+extracted, stable, preview, msi, wrapper = map(pathlib.Path, sys.argv[1:])
+files = [p for p in extracted.rglob("*") if p.is_file() and p.name.lower() == "srez.exe"]
+stable_bytes = stable.read_bytes()
+preview_bytes = preview.read_bytes()
+if len(files) != 1 or files[0].read_bytes() != stable_bytes:
+    raise SystemExit("MSI does not contain the verified Stable Srez executable")
+if pathlib.Path("preview-files/Srez.exe").read_bytes() != preview_bytes:
+    raise SystemExit("Preview does not contain the verified Hub Preview executable")
+if msi.read_bytes() not in wrapper.read_bytes():
+    raise SystemExit("Standalone EXE does not embed the verified Stable MSI")
+print("Stable payload sha256:", hashlib.sha256(stable_bytes).hexdigest())
+print("Preview payload sha256:", hashlib.sha256(preview_bytes).hexdigest())
+PY

@@ -343,6 +343,10 @@ function Save-View($name, [Drawing.Rectangle]$bounds) {
     Start-Sleep -Milliseconds 140
     [SrezDesktop]::Save($bounds, (Join-Path $Screenshots "$name.png"))
 }
+function Test-GreenPixel($x, $y) {
+    $pixel = [SrezDesktop]::Pixel($x, $y)
+    ($pixel.G - $pixel.R -gt 35) -and ($pixel.G - $pixel.B -gt 20)
+}
 function Get-Image([uint32]$since) {
     Wait-Until 'clipboard updates with an image' {
         ([SrezDesktop]::GetClipboardSequenceNumber() -ne $since) -and $null -ne [SrezDesktop]::Image()
@@ -472,22 +476,56 @@ try {
     Start-Capture
     Select-Mode 50
     Select-Area
-    $panelX = [int](($left + $right - 464) / 2)
+    $panelX = [int](($left + $right - 526) / 2)
     $panelY = $bottom + 13
     Save-View 'editor' ([Drawing.Rectangle]::new($left - 24, $top - 101, 592, $panelY - $top + 169))
-    [SrezDesktop]::Click($panelX + 257, $panelY + 22)
+    [SrezDesktop]::Click($panelX + 342, $panelY + 22)
     Start-Sleep -Milliseconds 250
     Save-View 'photo-preview' ([Drawing.Rectangle]::new($sx + ($screen.Width - 500) / 2, $sy + ($screen.Height - 388) / 2, 500, 388))
     [SrezDesktop]::Click($sx + $screen.Width / 2 - 20, $sy + $screen.Height / 2 + 152)
-    [SrezDesktop]::Click($panelX + 57, $panelY + 22)
-    [SrezDesktop]::Click($panelX + 57, $panelY + 22)
+    # Open brush settings directly with the left-click chevron. Both the
+    # compact toolbar and its settings must work at the point drawn on screen.
+    $menuX = [Math]::Max($screen.Left, [Math]::Min($panelX + 81 - 143, $screen.Right - 286))
     $menuY = $panelY + 44 + 7
-    if ($menuY + 140 -gt $screen.Bottom) { $menuY = $panelY - 7 - 140 }
-    [SrezDesktop]::Click($panelX + 57, $menuY + 32 + 34 + 16)
-    [SrezDesktop]::Drag($left + 30, $top + 40, $left + 230, $top + 60)
-    [SrezDesktop]::Click($panelX + 380, $panelY + 22)
+    if ($menuY + 189 -gt $screen.Bottom) { $menuY = $panelY - 7 - 189 }
+    [SrezDesktop]::Click($panelX + 81, $panelY + 22)
+    Wait-Until 'brush settings open by left click' { Test-GreenPixel ($menuX + 91) ($menuY + 134) }
+    [SrezDesktop]::Click($menuX + 43, $menuY + 77) # Marker, second row.
+    [SrezDesktop]::Click($menuX + 91, $menuY + 134)
+    [SrezDesktop]::Click($menuX + 211, $menuY + 163) # Wider than the default 22 px.
+    Save-View 'brush-tools' ([Drawing.Rectangle]::new($menuX, $menuY, 286, 189))
+    if (![SrezDesktop]::Key((Get-Window 'overlay'), 27)) { throw 'Escape failed' }
+    Wait-Until 'Escape closes only the brush settings' {
+        (Visible 'overlay') -and !(Test-GreenPixel ($menuX + 91) ($menuY + 134))
+    }
+
+    $strokeLeft = $right - 200
+    $strokeRight = $right - 24
+    $sampleX = $right - 87
+    $firstY = $top + 44
+    $arrowY = $top + 116
+    $secondY = $top + 186
+    [SrezDesktop]::Drag($strokeLeft, $firstY, $strokeRight, $firstY)
+    Wait-Until 'chosen Marker draws in green at the configured width' {
+        Test-GreenPixel $sampleX ($firstY + 18)
+    }
+    [SrezDesktop]::Click($panelX + 109, $panelY + 22)
+    [SrezDesktop]::Drag($strokeLeft, $arrowY, $strokeRight, $arrowY)
+    Wait-Until 'quick arrow keeps its own red color after switching tools' {
+        $pixel = [SrezDesktop]::Pixel($sampleX, $arrowY)
+        ($pixel.R - $pixel.G -gt 100) -and ($pixel.R - $pixel.B -gt 100)
+    }
+    if (Test-GreenPixel $sampleX ($arrowY + 18)) { throw 'Quick arrow did not replace Marker.' }
+    [SrezDesktop]::Click($panelX + 57, $panelY + 22)
+    [SrezDesktop]::Drag($strokeLeft, $secondY, $strokeRight, $secondY)
+    Wait-Until 'brush main button remembers Marker and its width' {
+        Test-GreenPixel $sampleX ($secondY + 18)
+    }
+    [SrezDesktop]::Click($panelX + 458, $panelY + 22)
     $edit = Get-Image $before
-    if ($edit[2] -eq $shot[2]) { throw 'Annotated image is identical to original.' }
+    if ($edit[0] -ne $shot[0] -or $edit[1] -ne $shot[1] -or $edit[2] -eq $shot[2]) {
+        throw 'Annotated export has incorrect dimensions or contains no marks.'
+    }
 
     # Repeat against the mockup landscape in the fixture window, without
     # changing Windows wallpaper or substituting any part of the overlay.
@@ -502,7 +540,7 @@ try {
             [SrezDesktop]::Drag($cx - 382, $y, $cx + 382, $y + 286)
             $bounds = [Drawing.Rectangle]::new($cx - 420, $y - 95, 840, 460)
             Save-View 'landscape' $bounds
-            [SrezDesktop]::Click($cx - 140, $y + 321)
+            [SrezDesktop]::Click($cx - 154, $y + 321)
             [SrezDesktop]::Drag($cx + 15, $y + 190, $cx + 164, $y + 80)
             Save-View 'arrow' $bounds
             $before = [SrezDesktop]::GetClipboardSequenceNumber()
@@ -514,7 +552,7 @@ try {
         }
     }
 
-    Write-Host 'Settings, screenshot, repeat, pin and brush menu passed.'
+    Write-Host 'Settings, screenshot, repeat, pin and the left-click Marker + quick arrow workflow passed.'
     Start-Capture
     Select-Mode 141
     Select-Area

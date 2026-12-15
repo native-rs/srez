@@ -9,6 +9,7 @@ mod capture;
 mod config;
 mod export;
 mod glyphs;
+mod markup;
 #[cfg(windows)]
 mod native;
 mod palette;

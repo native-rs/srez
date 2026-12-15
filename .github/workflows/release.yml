@@ -18,30 +18,31 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      stable_id: ${{ steps.stable.outputs.artifact-id }}
+      stable_digest: ${{ steps.stable.outputs.artifact-digest }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends msitools wixl nasm
       - run: ./scripts/build-release.sh
-      - name: Collect the files of the standalone Preview
-        run: |
-          set -euo pipefail
-          mkdir -p preview-files
-          cp srez-setup/payload/{Srez.exe,ffmpeg.exe,Readme.txt} preview-files/
-          cp srez-setup/payload/Srez-Sources.zip preview-files/FFmpeg-sources.zip
       - uses: actions/upload-artifact@v4
         with:
           name: preview-files
           path: preview-files/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        id: stable
         with:
           name: srez-windows
           path: dist/
           if-no-files-found: error
   test-install:
     needs: build
+    outputs:
+      preview_id: ${{ steps.preview.outputs.artifact-id }}
+      preview_digest: ${{ steps.preview.outputs.artifact-digest }}
     runs-on: windows-2022
     timeout-minutes: 10
     steps:
@@ -134,15 +135,18 @@ jobs:
           Invoke-Wait "$dir\Uninstall.exe"
           if ((Test-Path "$dir\Srez.exe") -or (Test-Path $key) -or !(Test-Path "$dir\user.txt")) { throw 'uninstall failed' }
       - uses: actions/upload-artifact@v4
+        id: preview
         with:
           name: preview-setup
           path: preview/Srez-Preview-Setup-*-x64.exe
           if-no-files-found: error
-  preview:
-    needs: test-install
+
+  publish:
+    needs: [build, test-install]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     concurrency:
       group: preview-publish
@@ -151,33 +155,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: preview-setup
-          path: publish
-      - name: Publish verified Windows Preview
+      - name: Publish the verified Windows release
         env:
           GH_TOKEN: ${{ github.token }}
+          STABLE_ARTIFACT_ID: ${{ needs.build.outputs.stable_id }}
+          STABLE_ARTIFACT_DIGEST: ${{ needs.build.outputs.stable_digest }}
+          PREVIEW_ARTIFACT_ID: ${{ needs.test-install.outputs.preview_id }}
+          PREVIEW_ARTIFACT_DIGEST: ${{ needs.test-install.outputs.preview_digest }}
         shell: bash
-        run: |
-          set -euo pipefail
-          version=$(cat release-version)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          tag="v$version"
-          cd publish
-          asset="Srez-Preview-Setup-${version}-x64.exe"
-          test -s "$asset"
-          sha256sum "$asset" > "$asset.sha256"
-          sha256sum -c "$asset.sha256"
-          if gh release view "$tag" --json isDraft,isPrerelease,assets > "$RUNNER_TEMP/existing.json"; then
-            jq -e --arg file "$asset" '.isPrerelease and (.isDraft | not) and (.assets | map(.name) | index($file) != null and index($file + ".sha256") != null)' "$RUNNER_TEMP/existing.json"
-            echo "Version already published. Existing assets kept."
-            exit 0
-          fi
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
-            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
-          fi
-          gh release create "$tag" "$asset" "$asset.sha256" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "Srez $version Preview" --notes "Windows 11 x64. Установщик $asset и контрольная сумма SHA-256."
-          gh release view "$tag" --json url,assets,isPrerelease
+        run: bash scripts/publish-release.sh
