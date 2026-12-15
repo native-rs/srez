@@ -1,0 +1,66 @@
+name: Update one published release description
+on:
+  push:
+    branches:
+      - notes-only/srez-v0.1.20
+    paths:
+      - '.github/workflows/backfill-release-notes.yml'
+      - 'release-notes/v0.1.20.md'
+permissions: {}
+concurrency:
+  group: release-description-srez-v0.1.20
+  cancel-in-progress: false
+
+jobs:
+  notes:
+    if: github.repository == 'native-rs/srez' && github.ref == 'refs/heads/notes-only/srez-v0.1.20' && github.event_name == 'push' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: 'native-rs/srez'
+      TAG: 'v0.1.20'
+      TAG_COMMIT: 'c5c8b25d5cebb607fd64e029730a83f31ba956f1'
+      RELEASE_ID: '483041495'
+      PREVIOUS_BODY_HASH: '8d7414ebfca1acd5001d12d1d1cd5c622636777991a4b2f34a7dfd72369e94d4'
+      NOTES_BODY_HASH: '0300d7f61741b0c5a01d7e365105f99d0145c4786fdf89b70caae1e16c34320d'
+      NOTES_FILE_HASH: 'cb4524f1d620db533a51b18f630c0f4aca14504d1ac0efe5e45b523abe3106ed'
+      EXPECTED_ASSETS: '[{"id":884570770,"name":"Srez-Preview-Setup-0.1.20-x64.exe.sha256","size":100,"digest":"sha256:396eb27c0725111f98fd98a524d187ab8e28e10c804d314cad402eed590c1bf1","state":"uploaded"},{"id":884570772,"name":"Srez-Preview-Setup-0.1.20-x64.exe","size":28393371,"digest":"sha256:9ccd8303c24d177eb21fbda6694f3e9f509c8272269cd7f938e8eb462e24b204","state":"uploaded"}]'
+    steps:
+      - name: Edit only the reviewed Markdown body
+        shell: bash
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/release-description.md"
+          api="repos/$REPO/releases/tags/$TAG"
+          test "$(gh api "repos/$REPO/commits/$TAG" --jq .sha)" = "$TAG_COMMIT"
+          gh api "$api" > "$RUNNER_TEMP/before-release.json"
+          gh api "repos/$REPO/contents/release-notes/$TAG.md?ref=$GITHUB_SHA" --jq .content | base64 --decode > "$file"
+          test "$(sha256sum "$file" | cut -d ' ' -f1)" = "$NOTES_FILE_HASH"
+          body_hash() {
+            python3 -c 'import hashlib,json,sys; print(hashlib.sha256((json.load(sys.stdin)["body"] or "").strip().encode()).hexdigest())' < "$1"
+          }
+          envelope() {
+            jq -ce --arg tag "$TAG" --argjson id "$RELEASE_ID" --argjson assets "$EXPECTED_ASSETS" '
+              {id,tag_name,name,target_commitish,draft,prerelease,immutable,created_at,published_at,
+                assets: ([.assets[] | {id,name,size,digest,state}] | sort_by(.id))}
+              | select(.id == $id and .tag_name == $tag and (.draft | not)
+                       and .prerelease and (.immutable | not) and .assets == $assets)' "$1"
+          }
+          before="$RUNNER_TEMP/before-release.json"
+          after="$RUNNER_TEMP/after-release.json"
+          test -n "$(envelope "$before")"
+          old="$(body_hash "$before")"
+          if test "$old" = "$NOTES_BODY_HASH"; then
+            echo "Reviewed description already published."
+            exit 0
+          fi
+          test "$old" = "$PREVIOUS_BODY_HASH"
+          gh release edit "$TAG" --repo "$REPO" --notes-file "$file"
+          gh api "$api" > "$after"
+          test "$(envelope "$before")" = "$(envelope "$after")"
+          test "$(body_hash "$after")" = "$NOTES_BODY_HASH"
+          test "$(gh api "repos/$REPO/commits/$TAG" --jq .sha)" = "$TAG_COMMIT"
+          gh release view "$TAG" --repo "$REPO" --json url,isPrerelease,isDraft
