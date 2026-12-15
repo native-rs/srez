@@ -66,12 +66,127 @@ done
 main_unchanged() {
     test "$(gh api "repos/$repository/commits/main" --jq .sha)" = "$GITHUB_SHA"
 }
+tag_ref="refs/tags/$tag"
+tag_endpoint="repos/$repository/git/ref/tags/$tag"
+
+read_tag_target() {
+    local protocol="" status="" kind sha depth
+    if ! gh api --include "$tag_endpoint" > tag-response.txt 2> tag-error.txt; then
+        # gh can print the JSON error body to stdout even when it exits nonzero.
+        read -r protocol status _ < tag-response.txt || true
+        if [[ "$protocol" == HTTP/* && "$status" == 404 ]]; then
+            return 44
+        fi
+        cat tag-error.txt >&2
+        echo "Could not read exact tag reference $tag_ref." >&2
+        return 2
+    fi
+    # --include puts HTTP headers first. The exact ref avoids resolving a branch
+    # that happens to have the release tag's name.
+    awk 'body { print; next } /^\r?$/ { body=1 }' tag-response.txt > tag.json
+    jq -e --arg ref "$tag_ref" '.ref == $ref' tag.json >/dev/null || return 2
+
+    # Accept both lightweight and annotated tags, but never move an existing ref.
+    for ((depth=0; depth<8; depth++)); do
+        kind="$(jq -er '.object.type' tag.json)" || return 2
+        sha="$(jq -er '.object.sha | select(test("^[0-9a-f]{40}$"))' tag.json)" || return 2
+        case "$kind" in
+            commit)
+                tag_sha="$sha"
+                return 0
+                ;;
+            tag)
+                gh api "repos/$repository/git/tags/$sha" > tag.json || return 2
+                jq -e --arg sha "$sha" '.sha == $sha' tag.json >/dev/null || return 2
+                ;;
+            *) return 2 ;;
+        esac
+    done
+    echo "Could not peel tag $tag_ref within eight objects." >&2
+    return 2
+}
+
+verify_tag() {
+    read_tag_target || return $?
+    if [[ "$tag_sha" != "$GITHUB_SHA" ]]; then
+        echo "Tag $tag_ref points to $tag_sha, not the tested commit $GITHUB_SHA." >&2
+        return 2
+    fi
+}
+
+verify_published_ancestor() {
+    local ancestor="$1" release_url release_id
+    gh api "repos/$repository/compare/$ancestor...$GITHUB_SHA?per_page=1" > comparison.json
+    jq -e --arg sha "$ancestor" \
+        '.status == "ahead" and .base_commit.sha == $sha and .merge_base_commit.sha == $sha' comparison.json >/dev/null
+
+    # A maintenance commit can rebuild the same version non-deterministically.
+    # Do not compare those fresh bytes with the already-published release.
+    gh release view "$tag" --repo "$repository" --json apiUrl,isDraft,isPrerelease,publishedAt,tagName > existing-release.json
+    jq -e --arg tag "$tag" \
+        '.tagName == $tag and .isDraft == false and .isPrerelease == false and
+        (.publishedAt | type == "string" and length > 0)' existing-release.json >/dev/null
+    release_url="$(jq -er .apiUrl existing-release.json)"
+    release_id="${release_url#https://api.github.com/repos/$repository/releases/}"
+    [[ "$release_id" =~ ^[0-9]+$ ]]
+    gh api "repos/$repository/releases/$release_id/assets?per_page=100" > existing-assets.json
+    python3 - "${files[@]}" <<'PYASSET'
+import json
+import pathlib
+import re
+import sys
+
+assets = json.loads(pathlib.Path("existing-assets.json").read_text())
+for name in sys.argv[1:]:
+    matches = [asset for asset in assets if asset.get("name") == name]
+    if len(matches) != 1:
+        raise SystemExit(f"Expected exactly one published asset: {name}")
+    asset = matches[0]
+    size = asset.get("size")
+    digest = asset.get("digest")
+    if (asset.get("state") != "uploaded" or type(size) is not int or size <= 0
+            or not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)):
+        raise SystemExit(f"Invalid published asset metadata: {name}")
+PYASSET
+    main_unchanged
+    read_tag_target
+    test "$tag_sha" = "$ancestor"
+    echo "Verified existing regular release $tag on ancestor $ancestor; no changes made."
+}
+
 main_unchanged
-tagged="$(gh api "repos/$repository/commits/$tag" --jq .sha 2>/dev/null || true)"
-if [[ -z "$tagged" ]]; then
-    gh api --method POST "repos/$repository/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+if read_tag_target; then
+    if [[ "$tag_sha" != "$GITHUB_SHA" ]]; then
+        verify_published_ancestor "$tag_sha"
+        exit 0
+    fi
+else
+    [[ $? == 44 ]] || exit 1
+    main_unchanged
+    if gh api --method POST "repos/$repository/git/refs" -f ref="$tag_ref" -f sha="$GITHUB_SHA" > created-tag.json; then
+        jq -e --arg ref "$tag_ref" --arg sha "$GITHUB_SHA" \
+            '.ref == $ref and .object.type == "commit" and .object.sha == $sha' created-tag.json >/dev/null
+    else
+        # A concurrent publisher may have created the same ref. Only accept
+        # a read-back proving the exact ref points to our tested commit.
+        echo "Tag creation did not succeed; checking whether the ref already exists." >&2
+    fi
+
+    tag_verified=false
+    for delay in 0 1 2 4 8; do
+        [[ "$delay" == 0 ]] || sleep "$delay"
+        if verify_tag; then
+            tag_verified=true
+            break
+        else
+            [[ $? == 44 ]] || exit 1
+        fi
+    done
+    if [[ "$tag_verified" != true ]]; then
+        echo "Could not verify $tag_ref after tag creation." >&2
+        exit 1
+    fi
 fi
-test "$(gh api "repos/$repository/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
 
 if ! gh release view "$tag" --repo "$repository" --json apiUrl,isDraft,isPrerelease > release.json; then
     gh release create "$tag" --repo "$repository" --verify-tag --draft --title "Srez $version" --notes-file "$notes"
@@ -119,7 +234,7 @@ if [[ "$draft" == true ]]; then
     gh api "$release_api/assets?per_page=100" > assets.json
     verify_assets strict
     main_unchanged
-    test "$(gh api "repos/$repository/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+    verify_tag
     gh release edit "$tag" --repo "$repository" --verify-tag --draft=false --latest
     test "$(gh api "repos/$repository/releases/latest" --jq .tag_name)" = "$tag"
 else
