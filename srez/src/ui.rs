@@ -78,6 +78,7 @@ pub enum EditorMenu {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
+    Crop, Eye, Screen, Record, Muted, Silent, Play, Folder,
     Shot,
     Video,
     Scroll,
@@ -128,6 +129,8 @@ impl From<Tool> for Icon {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    PreviewShot,
+    AreaMenu,
     Close,
     Shot,
     RepeatShot,
@@ -226,63 +229,39 @@ impl Button {
             Style::Danger => (colors.danger_wash, if over { colors.danger } else { colors.danger_wash }, colors.danger),
             Style::Swatch(c) => (c, if over { colors.ink } else { colors.rule }, colors.ink),
         };
-        let mut r = self.area;
+        let r = self.area;
         if matches!(style, Style::Swatch(_)) {
-            r = r.inset(s(4));
+            round(dc, r.inset(s(4)), s(8), bg, edge);
+            return;
         }
-        round(
-            dc,
-            r,
-            s(if matches!(style, Style::Swatch(_)) {
-                8
+        let w = (r.w as f32 / scale).round() as i32;
+        let h = (r.h as f32 / scale).round() as i32;
+        let Some(mut surface) = Canvas::with_background(
+            r.w as u32, r.h as u32, w, h, colors.paper,
+        ) else { return };
+        surface.rounded(Area(0, 0, w, h), 6., bg, (edge != bg).then_some(edge));
+        let text = if let Some(icon) = self.icon {
+            let pad = if self.caption.is_empty() {
+                (w - 16) / 2
+            } else if matches!(self.action, Action::CopyShot) && w == 146 {
+                18
+            } else if matches!(style, Style::Primary) {
+                14
             } else {
-                6
-            }),
-            bg,
-            edge,
-        );
-        match (self.icon, self.caption.is_empty()) {
-            (Some(icon), true)
-                if matches!(self.action, Action::EditorMenu(EditorMenu::Tools(_))) =>
-            {
-                let center = center(r, s(18), s(18)).offset(-s(5), 0);
-                draw_icon(dc, icon, center, fg, bg);
-                let p = Point::new(r.right() - s(13), r.y + r.h / 2);
-                let mid = Point::new(p.x + s(3), p.y + s(3));
-                line(dc, p, mid, fg, 1);
-                line(dc, mid, Point::new(p.x + s(6), p.y), fg, 1);
+                10
+            };
+            if let Some(glyph) = crate::glyphs::icon(icon.name(), s(16).max(1) as u32, fg) {
+                surface.picture(Area(pad, (h - 16) / 2, 16, 16), &glyph);
             }
-            (Some(icon), true) => draw_icon(dc, icon, center(r, s(19), s(19)), fg, bg),
-            (Some(icon), false) => {
-                draw_icon(
-                    dc,
-                    icon,
-                    Rect::new(r.x + s(9), r.y + (r.h - s(16)) / 2, s(16), s(16)),
-                    fg,
-                    bg,
-                );
-                let text = Rect::new(r.x + s(30), r.y, r.w - s(36), r.h);
-                label(
-                    dc,
-                    text,
-                    &self.caption,
-                    s(13),
-                    matches!(style, Style::Primary | Style::Active),
-                    fg,
-                    false,
-                );
-            }
-            (None, false) => label(
-                dc,
-                r.inset(s(2)),
-                &self.caption,
-                s(13),
-                matches!(style, Style::Primary | Style::Active),
-                fg,
-                true,
-            ),
-            (None, true) => {}
+            Area(pad + 23, 0, w - pad - 24, h)
+        } else {
+            Area(0, 0, w, h)
+        };
+        if !self.caption.is_empty() {
+            let align = if self.icon.is_some() { srez_ui::Align::Left } else { srez_ui::Align::Center };
+            surface.text(text, &self.caption, 13., srez_ui::Weight::Regular, fg, align);
         }
+        blit(dc, &frame_from_rgba(surface.finish()), r);
     }
 }
 pub fn hit(buttons: &[Button], p: Point) -> Option<Action> {
@@ -300,247 +279,86 @@ pub fn frame_from_rgba(image: tiny_skia::Pixmap) -> Frame {
     Frame { w, h, data }
 }
 
-pub fn draw_icon(dc: HDC, icon: Icon, r: Rect, ink: Color, background: Color) {
-    let Some(mut canvas) =
-        Canvas::with_background(r.w.max(1) as u32, r.h.max(1) as u32, 24, 24, background)
-    else {
-        return;
-    };
-    let stroke = 1.65;
-    let mark = |canvas: &mut Canvas, points: &[(f32, f32)]| canvas.line(points, ink, stroke);
-    let dot =
-        |canvas: &mut Canvas, x, y, d| canvas.rounded(Area(x, y, d, d), d as f32 / 2., ink, None);
-    let tile = |canvas: &mut Canvas, x, y, w, h| canvas.rounded(Area(x, y, w, h), 2., ink, None);
-    match icon {
-        Icon::Shot => {
-            mark(
-                &mut canvas,
-                &[(12., 19.), (5., 19.), (5., 5.), (19., 5.), (19., 10.)],
-            );
-            tile(&mut canvas, 13, 13, 7, 7);
+impl Icon {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Shot => "camera",
+            Self::Video => "video",
+            Self::Crop => "crop",
+            Self::Screen => "desktop",
+            Self::Record => "record",
+            Self::MoveRegion => "hand_point",
+            Self::Pen => "edit",
+            Self::Arrow => "arrow_up_right",
+            Self::Box | Self::Stop => "square",
+            Self::Mask | Self::Blur | Self::BlurBrush => "eye_off",
+            Self::Undo => "arrow_counterclockwise",
+            Self::Eye => "eye",
+            Self::Copy => "copy",
+            Self::Save => "save",
+            Self::Close => "dismiss",
+            Self::Mic => "mic",
+            Self::Sound => "speaker_2",
+            Self::Muted => "mic_off",
+            Self::Silent => "speaker_mute",
+            Self::Play => "play",
+            Self::Folder => "folder_open",
+            Self::Text => "text_t",
+            Self::Scroll => "arrow_down",
+            Self::Repeat => "arrow_counterclockwise",
+            Self::Pin => "pin",
+            Self::Fit => "arrow_expand",
+            Self::Plus => "zoom_in",
+            Self::Minus => "zoom_out",
+            Self::Confirm => "checkmark",
+            Self::Highlight | Self::Line => "edit",
+            Self::Badge | Self::Ellipse => "record",
+            Self::Grip => "more_horizontal",
+            Self::Palette => "settings",
         }
-        Icon::Video => {
-            mark(
-                &mut canvas,
-                &[
-                    (19., 9.),
-                    (19., 5.),
-                    (5., 5.),
-                    (5., 19.),
-                    (19., 19.),
-                    (19., 15.),
-                ],
-            );
-            dot(&mut canvas, 9, 9, 6);
-        }
-        Icon::Scroll => {
-            mark(&mut canvas, &[(10., 4.), (6., 4.), (6., 20.), (10., 20.)]);
-            mark(&mut canvas, &[(14., 6.), (19., 6.), (19., 20.)]);
-            mark(&mut canvas, &[(16., 17.), (19., 20.), (22., 17.)]);
-            mark(&mut canvas, &[(9., 9.), (13., 9.)]);
-            mark(&mut canvas, &[(9., 14.), (13., 14.)]);
-        }
-        Icon::Pen => {
-            mark(
-                &mut canvas,
-                &[
-                    (4., 19.),
-                    (7., 13.),
-                    (16., 4.),
-                    (20., 8.),
-                    (11., 17.),
-                    (4., 19.),
-                ],
-            );
-            dot(&mut canvas, 15, 17, 4);
-        }
-        Icon::Highlight => {
-            mark(
-                &mut canvas,
-                &[(4., 15.), (13., 6.), (18., 11.), (9., 20.), (4., 15.)],
-            );
-            mark(&mut canvas, &[(10., 9.), (15., 14.)]);
-            tile(&mut canvas, 14, 18, 7, 2);
-        }
-        Icon::Line => {
-            mark(&mut canvas, &[(5., 18.), (18., 5.)]);
-            dot(&mut canvas, 3, 16, 5);
-            dot(&mut canvas, 16, 3, 5);
-        }
-        Icon::Arrow => mark(
-            &mut canvas,
-            &[(5., 18.), (18., 6.), (10., 6.), (18., 6.), (18., 14.)],
-        ),
-        Icon::Box => {
-            mark(
-                &mut canvas,
-                &[(12., 5.), (5., 5.), (5., 19.), (19., 19.), (19., 12.)],
-            );
-            tile(&mut canvas, 15, 4, 5, 5);
-        }
-        Icon::Ellipse => {
-            canvas.rounded(Area(4, 6, 16, 12), 6., background, Some(ink));
-            dot(&mut canvas, 2, 10, 4);
-            dot(&mut canvas, 18, 10, 4);
-        }
-        Icon::Badge => {
-            canvas.rounded(Area(4, 4, 16, 16), 5., background, Some(ink));
-            mark(&mut canvas, &[(10., 10.), (12., 8.), (12., 16.)]);
-        }
-        Icon::Text => {
-            mark(&mut canvas, &[(4., 17.), (10., 6.), (16., 17.)]);
-            mark(&mut canvas, &[(6., 13.), (14., 13.)]);
-            tile(&mut canvas, 18, 7, 2, 10);
-        }
-        Icon::Blur => {
-            for (x, y, d) in [
-                (7, 4, 2),
-                (13, 5, 4),
-                (5, 9, 4),
-                (12, 12, 3),
-                (17, 10, 2),
-                (6, 16, 2),
-                (10, 17, 4),
-                (17, 16, 4),
-            ] {
-                dot(&mut canvas, x, y, d);
-            }
-        }
-        Icon::BlurBrush => {
-            mark(
-                &mut canvas,
-                &[
-                    (4., 17.),
-                    (8., 10.),
-                    (16., 3.),
-                    (20., 7.),
-                    (12., 15.),
-                    (4., 17.),
-                ],
-            );
-            for (x, y) in [(6, 19), (11, 19), (16, 17), (19, 13)] {
-                dot(&mut canvas, x, y, 2);
-            }
-        }
-        Icon::Mask => {
-            tile(&mut canvas, 5, 7, 15, 10);
-            mark(&mut canvas, &[(3., 12.), (3., 5.), (11., 5.)]);
-        }
-        Icon::Pin => {
-            mark(
-                &mut canvas,
-                &[
-                    (9., 5.),
-                    (18., 5.),
-                    (16., 10.),
-                    (18., 13.),
-                    (8., 13.),
-                    (10., 10.),
-                    (9., 5.),
-                ],
-            );
-            mark(&mut canvas, &[(13., 13.), (9., 21.)]);
-        }
-        Icon::Copy => {
-            mark(&mut canvas, &[(5., 14.), (5., 5.), (14., 5.)]);
-            mark(
-                &mut canvas,
-                &[(9., 9.), (19., 9.), (19., 19.), (9., 19.), (9., 9.)],
-            );
-        }
-        Icon::Save => {
-            mark(&mut canvas, &[(4., 12.), (4., 19.), (20., 19.), (20., 12.)]);
-            mark(&mut canvas, &[(8., 10.), (12., 14.), (16., 10.)]);
-            mark(&mut canvas, &[(12., 4.), (12., 14.)]);
-        }
-        Icon::Undo => {
-            mark(&mut canvas, &[(8., 5.), (4., 10.), (8., 15.)]);
-            mark(
-                &mut canvas,
-                &[(4., 10.), (15., 10.), (19., 13.), (19., 18.), (15., 20.)],
-            );
-        }
-        Icon::Repeat => {
-            mark(&mut canvas, &[(16., 4.), (19., 8.), (16., 11.)]);
-            mark(&mut canvas, &[(19., 8.), (8., 8.), (5., 11.), (5., 14.)]);
-            mark(&mut canvas, &[(8., 13.), (5., 17.), (8., 20.)]);
-            mark(&mut canvas, &[(5., 17.), (16., 17.), (19., 14.)]);
-        }
-        Icon::Close => {
-            mark(&mut canvas, &[(7.5, 7.5), (16.5, 16.5)]);
-            mark(&mut canvas, &[(16.5, 7.5), (7.5, 16.5)]);
-        }
-        Icon::Mic => {
-            tile(&mut canvas, 10, 4, 5, 10);
-            mark(
-                &mut canvas,
-                &[
-                    (7., 10.),
-                    (7., 14.),
-                    (10., 17.),
-                    (15., 17.),
-                    (18., 14.),
-                    (18., 10.),
-                ],
-            );
-            mark(&mut canvas, &[(12.5, 17.), (12.5, 20.)]);
-            mark(&mut canvas, &[(9., 20.), (16., 20.)]);
-        }
-        Icon::Sound => {
-            mark(
-                &mut canvas,
-                &[
-                    (5., 10.),
-                    (8., 10.),
-                    (12., 6.),
-                    (12., 18.),
-                    (8., 14.),
-                    (5., 14.),
-                    (5., 10.),
-                ],
-            );
-            mark(
-                &mut canvas,
-                &[(16., 8.), (18., 10.), (18., 14.), (16., 16.)],
-            );
-            dot(&mut canvas, 20, 10, 3);
-        }
-        Icon::Stop => tile(&mut canvas, 7, 7, 10, 10),
-        Icon::Grip => {
-            mark(&mut canvas, &[(6., 9.), (18., 9.)]);
-            mark(&mut canvas, &[(6., 15.), (18., 15.)]);
-        }
-        Icon::MoveRegion => {
-            mark(&mut canvas, &[(9., 4.), (4., 4.), (4., 9.)]);
-            mark(&mut canvas, &[(15., 20.), (20., 20.), (20., 15.)]);
-            mark(&mut canvas, &[(8., 16.), (16., 8.)]);
-            mark(&mut canvas, &[(11., 8.), (16., 8.), (16., 13.)]);
-        }
-        Icon::Plus | Icon::Minus => {
-            mark(&mut canvas, &[(6., 12.), (18., 12.)]);
-            if matches!(icon, Icon::Plus) {
-                mark(&mut canvas, &[(12., 6.), (12., 18.)]);
-            }
-        }
-        Icon::Palette => {
-            mark(&mut canvas, &[(5., 7.), (19., 7.)]);
-            mark(&mut canvas, &[(5., 12.), (19., 12.)]);
-            mark(&mut canvas, &[(5., 17.), (19., 17.)]);
-            tile(&mut canvas, 7, 5, 4, 4);
-            tile(&mut canvas, 13, 10, 4, 4);
-            tile(&mut canvas, 9, 15, 4, 4);
-        }
-        Icon::Fit => {
-            mark(&mut canvas, &[(9., 5.), (5., 5.), (5., 9.)]);
-            mark(&mut canvas, &[(15., 5.), (19., 5.), (19., 9.)]);
-            mark(&mut canvas, &[(19., 15.), (19., 19.), (15., 19.)]);
-            mark(&mut canvas, &[(9., 19.), (5., 19.), (5., 15.)]);
-            mark(&mut canvas, &[(9., 12.), (15., 12.)]);
-        }
-        Icon::Confirm => mark(&mut canvas, &[(5.5, 12.), (10., 16.5), (18.5, 7.5)]),
     }
-    blit(dc, &frame_from_rgba(canvas.finish()), r);
 }
+
+pub fn draw_icon(dc: HDC, icon: Icon, r: Rect, ink: Color, background: Color) {
+    let Some(mut surface) = Canvas::with_background(
+        r.w.max(1) as u32, r.h.max(1) as u32, 16, 16, background,
+    ) else { return };
+    if let Some(glyph) = crate::glyphs::icon(icon.name(), r.w.max(1) as u32, ink) {
+        surface.picture(Area(0, 0, 16, 16), &glyph);
+    }
+    blit(dc, &frame_from_rgba(surface.finish()), r);
+}
+
+// Composite on the existing dimmed desktop. Only the screen DC receives
+// the shadow, never the captured pixels used for export or copying.
+pub fn floating(dc: HDC, area: Rect, sf: f32, face: Color) {
+    use windows_sys::Win32::Graphics::Gdi::{BitBlt, SRCCOPY};
+    let margin = scale(sf, 17).max(1);
+    let tile = area.inset(-margin);
+    let fallback = || round(dc, area, scale(sf, 8), face, face);
+    let Some(dib) = Dib::new(tile.w, tile.h) else { return fallback() };
+    if unsafe { BitBlt(dib.dc, 0, 0, tile.w, tile.h, dc, tile.x, tile.y, SRCCOPY) } == 0 {
+        return fallback();
+    }
+    let mut image = dib.frame();
+    let radius = 8. * sf;
+    let (hw, hh) = (area.w as f32 * 0.5, area.h as f32 * 0.5);
+    for (i, px) in image.data.chunks_exact_mut(4).enumerate() {
+        let x = (i % tile.w as usize) as f32 - margin as f32 + 0.5 - hw;
+        let y = (i / tile.w as usize) as f32 - margin as f32 + 0.5 - hh;
+        let dx = (x.abs() - hw + radius).max(0.);
+        let dy = (y.abs() - hh + radius).max(0.);
+        let distance = (dx * dx + dy * dy).sqrt() - radius;
+        let cover = (0.5 - distance).clamp(0., 1.);
+        let shade = (1. - (distance - y.signum() * 3. * sf) / (14. * sf)).clamp(0., 1.);
+        let alpha = (1. - cover) * (1. - 0.22 * shade * shade);
+        for (c, f) in px[..3].iter_mut().zip([face.2, face.1, face.0]) {
+            *c = (*c as f32 * alpha + f as f32 * cover).round() as u8;
+        }
+    }
+    blit(dc, &image, tile);
+}
+
 pub fn scale(sf: f32, value: i32) -> i32 {
     (sf * value as f32).round() as i32
 }

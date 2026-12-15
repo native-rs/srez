@@ -8,6 +8,7 @@ mod audio;
 mod capture;
 mod config;
 mod export;
+mod glyphs;
 #[cfg(windows)]
 mod native;
 mod palette;

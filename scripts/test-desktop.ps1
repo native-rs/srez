@@ -229,7 +229,7 @@ function Test-WindowTheme([IntPtr]$Handle, [string]$Name) {
         foreach ($mode in @(0,1)) {
             New-ItemProperty $key -Name $property -Value $mode -PropertyType DWord -Force | Out-Null
             [SrezDesktop]::NotifyTheme($Handle)
-            # (11,70) is on the settings sidebar (field), but on paper in Setup.
+            # (11,70) is on the settings tab strip (field), but on paper in Setup.
             $value = if ($Name -eq 'setup') {
                 if ($mode) { 255 } else { 28 }
             } else {
@@ -285,7 +285,7 @@ function Start-Capture {
     Message $service 32779
     Wait-Until 'capture overlay opens' { Visible 'overlay' }
 }
-function Select-Mode($buttonX, $toolbarWidth = 464, $toolbarY = 35) {
+function Select-Mode($buttonX, $toolbarWidth = 360, $toolbarY = 35) {
     $left = [int][Math]::Floor(($screen.Width - $toolbarWidth) / 2)
     [SrezDesktop]::Click($sx + $left + $buttonX, $sy + $toolbarY)
     Start-Sleep -Milliseconds 200
@@ -363,36 +363,36 @@ try {
     Message $service 32780
     Wait-Until 'settings opens' { Visible 'settings' }
     $settings = [SrezDesktop]::Bounds((Get-Window 'settings'))
-    $settingsScale = $settings.Width / 764.0
+    $settingsScale = $settings.Width / 608.0
     Save-View 'settings-capture' $settings
-    [SrezDesktop]::Click($settings.X + 614 * $settingsScale, $settings.Y + 242 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 460 * $settingsScale, $settings.Y + 242 * $settingsScale)
     Wait-Until 'video mode is selected directly' {
         (Get-Content (Join-Path $profileDir 'settings.json') -Raw | ConvertFrom-Json).default_mode -eq 'Video'
     }
-    [SrezDesktop]::Click($settings.X + 446 * $settingsScale, $settings.Y + 242 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 290 * $settingsScale, $settings.Y + 242 * $settingsScale)
     Wait-Until 'screenshot mode is selected directly' {
         (Get-Content (Join-Path $profileDir 'settings.json') -Raw | ConvertFrom-Json).default_mode -eq 'Shot'
     }
-    [SrezDesktop]::Click($settings.X + 87 * $settingsScale, $settings.Y + 145 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 173 * $settingsScale, $settings.Y + 70 * $settingsScale)
     Save-View 'settings-video' $settings
     Test-WindowTheme (Get-Window 'settings') 'settings-video'
-    [SrezDesktop]::Click($settings.X + 707 * $settingsScale, $settings.Y + 296 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 564 * $settingsScale, $settings.Y + 296 * $settingsScale)
     Wait-Until 'system sound control on the recording tab persists' {
         $settingsFile = Join-Path $profileDir 'settings.json'
         (Get-Content $settingsFile -Raw | ConvertFrom-Json).sound -eq $true
     }
-    [SrezDesktop]::Click($settings.X + 707 * $settingsScale, $settings.Y + 296 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 564 * $settingsScale, $settings.Y + 296 * $settingsScale)
     Wait-Until 'system sound setting switches back' {
         (Get-Content (Join-Path $profileDir 'settings.json') -Raw | ConvertFrom-Json).sound -eq $false
     }
-    [SrezDesktop]::Click($settings.X + 87 * $settingsScale, $settings.Y + 185 * $settingsScale)
+    [SrezDesktop]::Click($settings.X + 276 * $settingsScale, $settings.Y + 70 * $settingsScale)
     Save-View 'settings-windows' $settings
     Message (Get-Window 'settings') 16
     Wait-Until 'settings closes' { !(Visible 'settings') }
 
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
     Start-Capture
-    $toolbarRegion = [Drawing.Rectangle]::new($sx + [int](($screen.Width - 464) / 2) - 13, $sy + 3, 490, 66)
+    $toolbarRegion = [Drawing.Rectangle]::new($sx + [int](($screen.Width - 360) / 2) - 13, $sy + 3, 386, 66)
     Save-View 'capture' $toolbarRegion
     Select-Area
     $shot = Get-Image $before
@@ -407,31 +407,37 @@ try {
 
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
     Start-Capture
-    Select-Mode 404
+    [void][SrezDesktop]::PostMessage((Get-Window 'overlay'), 0x0100, [UIntPtr]82, [IntPtr]::Zero)
     $repeat = Get-Image $before
     if ($repeat[0] -ne $shot[0] -or $repeat[1] -ne $shot[1]) { throw 'Repeat capture dimensions changed.' }
 
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
     Start-Capture
-    Select-Mode 77
+    Select-Mode 50
     Select-Area
-    $panelX = [int](($left + $right - 596) / 2)
+    $panelX = [int](($left + $right - 464) / 2)
     $panelY = $bottom + 13
-    Save-View 'editor' ([Drawing.Rectangle]::new($panelX - 1, $top - 91, 598, $panelY - $top + 140))
-    [SrezDesktop]::Click($panelX + 85, $panelY + 22)
+    Save-View 'editor' ([Drawing.Rectangle]::new($left - 24, $top - 101, 592, $panelY - $top + 169))
+    [SrezDesktop]::Click($panelX + 257, $panelY + 22)
+    Start-Sleep -Milliseconds 250
+    Save-View 'photo-preview' ([Drawing.Rectangle]::new($sx + ($screen.Width - 500) / 2, $sy + ($screen.Height - 388) / 2, 500, 388))
+    [SrezDesktop]::Click($sx + $screen.Width / 2 - 20, $sy + $screen.Height / 2 + 152)
+    [SrezDesktop]::Click($panelX + 57, $panelY + 22)
+    [SrezDesktop]::Click($panelX + 57, $panelY + 22)
     $menuY = $panelY + 44 + 7
     if ($menuY + 140 -gt $screen.Bottom) { $menuY = $panelY - 7 - 140 }
-    [SrezDesktop]::Click($panelX + 85, $menuY + 32 + 34 + 16)
+    [SrezDesktop]::Click($panelX + 57, $menuY + 32 + 34 + 16)
     [SrezDesktop]::Drag($left + 30, $top + 40, $left + 230, $top + 60)
-    [SrezDesktop]::Click($panelX + 523, $panelY + 22)
+    [SrezDesktop]::Click($panelX + 380, $panelY + 22)
     $edit = Get-Image $before
     if ($edit[2] -eq $shot[2]) { throw 'Annotated image is identical to original.' }
 
     Write-Host 'Settings, screenshot, repeat, pin and brush menu passed.'
     Start-Capture
-    Select-Mode 174
+    Select-Mode 141
     Select-Area
-    [SrezDesktop]::Click($left + 40 + 379, $bottom + 35)
+    Save-View 'video-tools' ([Drawing.Rectangle]::new($left - 24, $top - 101, 592, $bottom - $top + 182))
+    [SrezDesktop]::Click($left + 312, $bottom + 35)
     Wait-Until 'recording bar appears' { Recorder-Visible }
     $fixture.Animate($true)
     $bar = [SrezDesktop]::Bounds((Get-Window 'recorder'))
@@ -485,9 +491,10 @@ try {
     Wait-Until 'preview closes' { !(Visible 'preview') }
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
     Start-Capture
-    Select-Mode 245
+    [void][SrezDesktop]::PostMessage((Get-Window 'overlay'), 0x0100, [UIntPtr]76, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 200
     Select-Area
-    [SrezDesktop]::Click($left + 40 + 379, $bottom + 35)
+    [SrezDesktop]::Click($left + 312, $bottom + 35)
     Wait-Until 'scrolling capture yields a clipboard image' {
         [SrezDesktop]::GetClipboardSequenceNumber() -ne $before
     } 25

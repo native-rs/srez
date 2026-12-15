@@ -1,4 +1,4 @@
-"""Generate Srez and Setup colours from the native. design checkout."""
+"""Generate Srez capture metrics and Srez and Setup colours from the native. design checkout."""
 import argparse
 import json
 from pathlib import Path
@@ -30,6 +30,20 @@ def generate(path):
                 raise ValueError(role)
             lines.append(f"    {name.lower()}: {rgb},")
         lines.append("};")
+    desktop = json.loads(path.with_name("desktop.v1.json").read_text(encoding="utf-8"))
+    if desktop["schema_version"] != 1 or desktop["unit"] != "DIP":
+        raise ValueError("Expected desktop schema 1 with DIP units")
+    bar = desktop["srez"]
+    keys = ("bar_height", "inset", "selection_gap")
+    button = tokens["metrics"]["button_height"]
+    if any(type(n) is not int or not 1 <= n <= 1024 for n in [button, *(bar[k] for k in keys)]):
+        raise ValueError("Invalid capture dimensions")
+    if bar["bar_height"] != 2 * bar["inset"] + button:
+        raise ValueError("Capture controls do not fit the toolbar")
+    lines.extend(["", "// Capture layout in DIP, from desktop.v1.json."])
+    for key in keys:
+        lines.append(f"pub const CAPTURE_{key.upper()}: i32 = {bar[key]};")
+    lines.append(f"pub const CAPTURE_BUTTON_HEIGHT: i32 = {button};")
     lines.extend(["", "// Capture tools keep their fixed colours independently of the desktop."])
     for name in ROLES:
         lines.append(f"pub const {name}: Rgb = LIGHT.{name.lower()};")
