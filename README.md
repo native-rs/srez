@@ -65,4 +65,4 @@
 
 Знак Design для трея, настроек и мастера установки в обеих темах собирает [scripts/render-srez-mark.py](scripts/render-srez-mark.py).
 
-Палитры настроек Среза и Setup собираются из обеих тем [design](https://github.com/native-rs/design). При обновлении токенов выполни `python scripts/sync-palette.py ../design/tokens/native-ui.v2.json`. Для проверки добавь `--check`. Сборка использует готовый файл `srez-ui/src/palette.rs`. Цвета снимков и инструментов рисования не зависят от темы.
+Палитры Среза и Setup берём из [Design](https://github.com/native-rs/design). Рядом с файлом цветов должен лежать `desktop.v1.json` с размерами панелей захвата в DIP. Синхронизация проверяет, что кнопка с отступами помещается по высоте. При обновлении токенов выполни `python scripts/sync-palette.py ../design/tokens/native-ui.v2.json`. Для проверки добавь `--check`. Сборка использует готовый файл `srez-ui/src/palette.rs`. Цвета снимков и инструментов рисования не зависят от темы.

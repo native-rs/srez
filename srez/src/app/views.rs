@@ -1,11 +1,13 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
 use crate::ui::{Button, Icon, Style, ToolGroup};
+use srez_ui::{
+    CAPTURE_BAR_HEIGHT as BAR_HEIGHT, CAPTURE_BUTTON_HEIGHT, CAPTURE_INSET, CAPTURE_SELECTION_GAP,
+};
 use windows_sys::Win32::Graphics::Gdi::HDC;
 
 const CAPTURE_WIDTH: i32 = 464;
 const EDIT_WIDTH: i32 = 596;
-const BAR_HEIGHT: i32 = 44;
 
 pub(super) const PREVIEW_WIDTH: i32 = 718;
 pub(super) const PREVIEW_HEIGHT: i32 = 598;
@@ -55,7 +57,7 @@ impl App {
             anchored.then_some(sel.target),
             screen,
             (s(width), s(height)),
-            s(13),
+            s(CAPTURE_SELECTION_GAP),
             sel.toolbar_position.map(|(position, _)| position),
         );
         (position, screen, sf)
@@ -69,13 +71,13 @@ impl App {
         }
         let s = |d| ui::scale(sf, d);
         let w = s(CAPTURE_WIDTH);
-        let h = s(44);
+        let h = s(BAR_HEIGHT);
         let visible = sel.target.intersect(bounds);
         let x = (visible.x + (visible.w - w) / 2)
             .clamp(bounds.x, (bounds.right() - w).max(bounds.x));
         let positions = [
-            visible.y - s(86),
-            visible.bottom() + s(13),
+            visible.y - s(BAR_HEIGHT + 42),
+            visible.bottom() + s(CAPTURE_SELECTION_GAP),
             bounds.y + s(8),
             bounds.bottom() - h - s(8),
         ];
@@ -92,7 +94,9 @@ impl App {
         let mut buttons = Vec::new();
         let active = |selected| if selected { Style::Active } else { Style::Plain };
         let mut add = |bar: Rect, x, w, action, title, icon, style| {
-            let r = Rect::new(bar.x + s(x), bar.y + s(6), s(w), s(32));
+            let r = Rect::new(
+                bar.x + s(x), bar.y + s(CAPTURE_INSET), s(w), s(CAPTURE_BUTTON_HEIGHT),
+            );
             buttons.push(Button::new(r, action, title, icon, style));
         };
         let secondary = Self::mode_bar(sel, panel, bounds, sf);
@@ -695,7 +699,7 @@ impl App {
         round(dc, panel, s(8), colors.paper, colors.rule);
         let mode_bar = Self::mode_bar(sel, panel, bounds, sf);
         let divider = |bar: Rect, x| {
-            fill(dc, Rect::new(bar.x + s(x), bar.y + s(13), 1, s(18)), colors.rule);
+            fill(dc, Rect::new(bar.x + s(x), bar.y + s((BAR_HEIGHT - 18) / 2), 1, s(18)), colors.rule);
         };
         if let Some(bar) = mode_bar {
             round(dc, bar, s(8), colors.paper, colors.rule);
