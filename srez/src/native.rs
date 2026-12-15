@@ -239,6 +239,74 @@ pub fn blit(hdc: HDC, frame: &Frame, dst: Rect) {
         );
     }
 }
+// ps.rcPaint is just the bounding box. Opposite edges of a 4K selection
+// would otherwise allocate and repaint a 32 MiB DIB on every mouse move.
+pub fn paint_drag(
+    hwnd: HWND,
+    buffer: &mut Dib,
+    mut restore: impl FnMut(&mut [u8], Rect),
+    draw: impl FnOnce(HDC, Rect),
+) {
+    // GetRegionData writes a RGNDATAHEADER followed by non-overlapping RECTs.
+    // If too many updates accumulated, copy the bounding box instead.
+    #[repr(C)]
+    struct Bands {
+        header: RGNDATAHEADER,
+        rects: [RECT; 96],
+    }
+    unsafe {
+        let mut bands: Bands = zeroed();
+        let region = CreateRectRgn(0, 0, 0, 0);
+        let exact = !region.is_null()
+            && GetUpdateRgn(hwnd, region, 0) == COMPLEXREGION
+            && GetRegionData(region, size_of::<Bands>() as u32, (&raw mut bands).cast()) != 0;
+        let mut ps: PAINTSTRUCT = zeroed();
+        let dc = BeginPaint(hwnd, &mut ps);
+        let bounds = Rect::new(0, 0, buffer.w, buffer.h);
+        let area = rect(ps.rcPaint).intersect(bounds);
+        if area.w > 0 && area.h > 0 {
+            let saved = SaveDC(buffer.dc);
+            let count = bands.header.nCount as usize;
+            let rectangles = if exact
+                && saved != 0
+                && (1..=bands.rects.len()).contains(&count)
+                && rect(bands.header.rcBound) == rect(ps.rcPaint)
+                && SelectClipRgn(buffer.dc, region) != RGN_ERROR
+            {
+                &bands.rects[..count]
+            } else {
+                if saved != 0 {
+                    IntersectClipRect(buffer.dc, area.x, area.y, area.right(), area.bottom());
+                }
+                std::slice::from_ref(&ps.rcPaint)
+            };
+            // Synchronize earlier GDI use before writing top-down BGRA rows.
+            GdiFlush();
+            let pixels = std::slice::from_raw_parts_mut(
+                buffer.pixels,
+                buffer.w as usize * buffer.h as usize * 4,
+            );
+            for &band in rectangles {
+                restore(pixels, rect(band));
+            }
+            draw(buffer.dc, area);
+            for &band in rectangles {
+                let r = rect(band).intersect(bounds);
+                if r.w > 0 && r.h > 0 {
+                    BitBlt(dc, r.x, r.y, r.w, r.h, buffer.dc, r.x, r.y, SRCCOPY);
+                }
+            }
+            if saved != 0 {
+                RestoreDC(buffer.dc, saved);
+            }
+        }
+        EndPaint(hwnd, &ps);
+        if !region.is_null() {
+            DeleteObject(region);
+        }
+    }
+}
+
 pub fn paint(hwnd: HWND, draw: impl FnOnce(HDC, Rect)) {
     unsafe {
         let mut ps: PAINTSTRUCT = zeroed();

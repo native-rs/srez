@@ -62,6 +62,7 @@ struct Selection {
     scale: f32,
     shot: Frame,
     dim: Frame,
+    drag_buffer: RefCell<Option<Dib>>,
     mode: Mode,
     target: Rect,
     anchor: Option<Point>,
@@ -955,6 +956,7 @@ impl App {
                     }
                     sel.cancel_shape_drag();
                     sel.anchor = None;
+                    sel.drag_buffer.get_mut().take();
                     sel.slider_drag = None;
                     sel.toolbar_drag = None;
                     invalidate(hwnd);
@@ -1189,6 +1191,7 @@ impl App {
             scale,
             shot,
             dim,
+            drag_buffer: RefCell::new(None),
             mode,
             target: Rect::default(),
             anchor: None,
@@ -1442,11 +1445,17 @@ impl App {
                     Tool::Text => return,
                 });
             } else {
+                let fresh = selection.target.w == 0 && selection.target.h == 0;
                 selection.anchor = Some(p);
                 selection.target = Rect::new(p.x, p.y, 0, 0);
                 let (_, screen, _) =
                     monitor(Point::new(p.x + selection.desk.x, p.y + selection.desk.y));
                 selection.drag_monitor = screen.offset(-selection.desk.x, -selection.desk.y);
+                // The initial desktop is already dimmed. A point has no border yet.
+                if fresh {
+                    unsafe { SetCapture(hwnd) };
+                    return;
+                }
             }
             unsafe {
                 SetCapture(hwnd);
@@ -1604,14 +1613,25 @@ impl App {
                     sel.frame_bounds(),
                 );
                 if old != sel.target {
-                    let damaged = cover(old, sel.target).inset(-ui::scale(sel.scale, 32));
+                    crate::selection::damage(
+                        old, sel.target, sel.shot.bounds(), sel.scale, true,
+                        |r| invalidate_area(hwnd, r),
+                    );
                     let current = self.selection.as_ref().unwrap();
                     let (new_panel, screen, scale) = self.overlay_position(current);
-                    for bar in [mode_bar, Self::mode_bar(current, new_panel, screen, scale)].into_iter().flatten() {
-                        invalidate_area(hwnd, bar.inset(-ui::scale(scale, 40)));
+                    let new_bar = Self::mode_bar(current, new_panel, screen, scale);
+                    // Never join bars on opposite sides of the desktop into a single rectangle.
+                    for (before, after) in [(Some(panel), Some(new_panel)), (mode_bar, new_bar)] {
+                        if before != after || sf != scale
+                            || before.is_some_and(|bar| bar.contains(was) || bar.contains(p))
+                        {
+                            for (bar, factor) in [(before, sf), (after, scale)] {
+                                if let Some(r) = bar {
+                                    invalidate_area(hwnd, r.inset(-ui::scale(factor, 40)));
+                                }
+                            }
+                        }
                     }
-                    invalidate_area(hwnd, damaged);
-                    invalidate_area(hwnd, cover(panel, new_panel).inset(-ui::scale(sf, 39)));
                 }
                 return;
             }
@@ -1637,11 +1657,13 @@ impl App {
             if let Some(anchor) = sel.anchor {
                 let viewport = sel.frame_bounds();
                 sel.target = Rect::between(anchor, p).intersect(viewport);
-                let damaged = cover(old, sel.target).inset(-ui::scale(sel.scale, 35));
-                unsafe {
-                    InvalidateRect(hwnd, &win_rect(damaged), 0);
+                crate::selection::damage(
+                    old, sel.target, sel.shot.bounds(), sel.scale, false,
+                    |r| invalidate_area(hwnd, r),
+                );
+                if panel.contains(was) || panel.contains(p) {
+                    invalidate_area(hwnd, panel.inset(-ui::scale(sf, 40)));
                 }
-                invalidate_area(hwnd, panel);
             } else {
                 let local = sel.pixels.as_ref().map(|_| sel.edit_point(p));
                 if let (Some(mark), Some(point)) = (sel.drawing.as_mut(), local) {
@@ -1793,6 +1815,7 @@ impl App {
             invalidate(hwnd);
             return;
         }
+        sel.drag_buffer.get_mut().take();
         if let Some(drag) = sel.region_drag.take() {
             sel.commit_region(drag.region);
             invalidate(hwnd);
@@ -2229,6 +2252,7 @@ impl App {
                     }
                     if let Some(drag) = sel.region_drag.take() {
                         sel.target = drag.region;
+                        sel.drag_buffer.get_mut().take();
                         unsafe { ReleaseCapture() };
                         invalidate(hwnd);
                         return true;

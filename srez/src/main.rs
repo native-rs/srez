@@ -13,6 +13,7 @@ mod glyphs;
 mod native;
 mod palette;
 mod scroll;
+mod selection;
 mod settings;
 #[cfg(windows)]
 mod snipping;
