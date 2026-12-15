@@ -6,6 +6,29 @@ use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
 pub fn icon(name: &str, size: u32, color: srez_ui::Rgb) -> Option<Pixmap> {
     let mut p = PathBuilder::new();
     let unit = match name {
+        "chevron_down" => {
+            p.move_to(4.5, 6.5); p.line_to(8., 10.); p.line_to(11.5, 6.5);
+            p.line_to(12.3, 7.3); p.line_to(8., 11.6); p.line_to(3.7, 7.3); p.close();
+            16.
+        }
+        "diagonal_line" => {
+            p.move_to(2., 13.); p.line_to(13., 2.); p.line_to(14., 3.); p.line_to(3., 14.); p.close();
+            16.
+        }
+        "ellipse_outline" => {
+            p.move_to(14.,8.); p.cubic_to(14.,14.45,2.,14.45,2.,8.); p.cubic_to(2.,1.55,14.,1.55,14.,8.);
+            p.move_to(13.,8.); p.cubic_to(13.,2.85,3.,2.85,3.,8.); p.cubic_to(3.,13.15,13.,13.15,13.,8.);
+            16.
+        }
+        "highlighter" => {
+            p.move_to(2., 12.); p.line_to(3.,8.); p.line_to(10.,1.); p.line_to(15.,6.);
+            p.line_to(8.,13.); p.line_to(4.5,14.); p.line_to(2.,12.); p.close();
+            p.move_to(5.,12.8); p.line_to(7.5,12.); p.line_to(13.5,6.); p.line_to(10.,2.5);
+            p.line_to(4.,8.5); p.line_to(3.2,11.5); p.line_to(5.,12.8); p.close();
+            p.move_to(2.,14.5); p.line_to(9.,14.5); p.line_to(9.,15.4); p.line_to(2.,15.4); p.close();
+            16.
+        }
+
         "hand_point" => {
             p.move_to(8.0, 2.0);
             p.cubic_to(7.4477, 2.0, 7.0, 2.4477, 7.0, 3.0);

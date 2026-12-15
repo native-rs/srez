@@ -79,13 +79,9 @@ struct Selection {
     drawing_origin: Point,
     tool: Tool,
     editor_menu: Option<EditorMenu>,
-    color: Color,
-    stroke_width: u32,
-    highlight_width: u32,
-    blur_width: u32,
-    blur: u32,
+    tools: crate::markup::ToolPrefs,
     blur_selection: Option<usize>,
-    slider_drag: Option<(Action, Rect)>,
+    slider_drag: Option<(Action, Tool, Rect)>,
     fps: u32,
     mic: bool,
     sound: bool,
@@ -223,7 +219,8 @@ impl Selection {
     fn begin_live_blur(&mut self, point: Point) {
         if let Some(frame) = &self.rendered {
             let mut blur = LiveBlur::new(frame);
-            blur.segment(frame, point, point, self.blur_width, self.blur);
+            let preset = self.tools.get(Tool::BlurBrush);
+            blur.segment(frame, point, point, preset.width, preset.strength);
             self.live_blur = Some(blur);
         }
     }
@@ -294,18 +291,18 @@ impl Selection {
         }
     }
 
-    fn stroke_measure(&self) -> (&'static str, u32, u32, u32) {
-        match self.tool {
-            Tool::BlurBrush => ("Размер кисти", self.blur_width, 8, 160),
-            Tool::Highlight => ("Размер маркера", self.highlight_width, 8, 80),
-            _ => ("Толщина", self.stroke_width, 1, 30),
+    fn options_tool(&self, menu: EditorMenu) -> Option<Tool> {
+        match menu {
+            EditorMenu::Tools(group) => Some(self.tools.last(group)),
+            EditorMenu::Appearance => Some(self.tool),
+            EditorMenu::More | EditorMenu::Video => None,
         }
     }
 }
 enum InputKind {
     Text(Point),
     Folder,
-    Color,
+    Color(Tool),
 }
 struct Input {
     kind: InputKind,
@@ -1182,6 +1179,9 @@ impl App {
         let scale = monitor_scale(handle).min(screen.w as f32 / 608.0);
         let dim = shot.darken();
         let mode = self.config.startup_mode();
+        let mut tools = self.config.tools.clone();
+        tools.migrate(self.config.mark_color, self.config.stroke_width, self.config.highlight_width,
+            self.config.blur_width, self.config.blur_strength);
         self.selection = Some(Selection {
             desk,
             panel_monitor: screen.offset(-desk.x, -desk.y),
@@ -1208,11 +1208,7 @@ impl App {
             drawing_origin: Point::default(),
             tool: Tool::Pen,
             editor_menu: None,
-            color: self.config.mark_color,
-            stroke_width: self.config.stroke_width,
-            highlight_width: self.config.highlight_width,
-            blur_width: self.config.blur_width,
-            blur: self.config.blur_strength,
+            tools,
             blur_selection: None,
             slider_drag: None,
             fps: self.config.fps,
@@ -1263,7 +1259,7 @@ impl App {
         if self
             .input
             .as_ref()
-            .is_some_and(|i| matches!(i.kind, InputKind::Text(_) | InputKind::Color))
+            .is_some_and(|i| matches!(i.kind, InputKind::Text(_) | InputKind::Color(_)))
         {
             self.close_input(false);
         }
@@ -1339,6 +1335,8 @@ impl App {
                 if !matches!(
                     action,
                     Action::EditorMenu(_)
+                        | Action::ToolOption(_)
+                        | Action::CustomColor
                         | Action::StrokeWidth
                         | Action::BlurStrength
                         | Action::Color(_)
@@ -1369,6 +1367,11 @@ impl App {
                 return;
             }
             if panel.contains(p) {
+                if selection.editor_menu.is_some() {
+                    self.selection.as_mut().unwrap().editor_menu = None;
+                    invalidate(hwnd);
+                    return;
+                }
                 self.selection.as_mut().unwrap().toolbar_drag =
                     Some(Point::new(p.x - panel.x, p.y - panel.y));
                 unsafe { SetCapture(hwnd); }
@@ -1416,17 +1419,18 @@ impl App {
                     selection.blur_selection = None;
                 }
                 selection.drawing_origin = local;
-                let color = selection.color;
+                let preset = selection.tools.get(selection.tool);
+                let color = preset.color;
                 let area = Rect::new(local.x, local.y, 0, 0);
                 selection.drawing = Some(match selection.tool {
-                    Tool::Pen => Mark::Pen(vec![local], color, selection.stroke_width),
+                    Tool::Pen => Mark::Pen(vec![local], color, preset.width),
                     Tool::Highlight => {
-                        Mark::Highlight(vec![local], color, selection.highlight_width)
+                        Mark::Highlight(vec![local], color, preset.width)
                     }
-                    Tool::Line => Mark::Line(local, local, color, selection.stroke_width),
-                    Tool::Arrow => Mark::Arrow(local, local, color, selection.stroke_width),
-                    Tool::Box => Mark::Box(area, color, selection.stroke_width),
-                    Tool::Ellipse => Mark::Ellipse(area, color, selection.stroke_width),
+                    Tool::Line => Mark::Line(local, local, color, preset.width),
+                    Tool::Arrow => Mark::Arrow(local, local, color, preset.width),
+                    Tool::Box => Mark::Box(area, color, preset.width),
+                    Tool::Ellipse => Mark::Ellipse(area, color, preset.width),
                     Tool::Badge => {
                         let number = selection
                             .edits
@@ -1436,10 +1440,10 @@ impl App {
                             + 1;
                         Mark::Badge(local, number, color)
                     }
-                    Tool::Blur => Mark::Blur(area, selection.blur),
+                    Tool::Blur => Mark::Blur(area, preset.strength),
                     Tool::BlurBrush => {
                         selection.begin_live_blur(local);
-                        Mark::BlurBrush(vec![local], selection.blur_width, selection.blur)
+                        Mark::BlurBrush(vec![local], preset.width, preset.strength)
                     }
                     Tool::Mask => Mark::Mask(area),
                     Tool::Text => return,
@@ -1649,8 +1653,8 @@ impl App {
                 invalidate_area(hwnd, cover(panel, new).inset(-ui::scale(sf, 39)));
                 return;
             }
-            if let Some((action, track)) = slider {
-                set_edit_param(sel, action, track, p);
+            if let Some((action, tool, track)) = slider {
+                set_edit_param(sel, action, tool, track, p);
                 invalidate(hwnd);
                 return;
             }
@@ -1826,10 +1830,7 @@ impl App {
             return;
         }
         if sel.slider_drag.take().is_some() {
-            self.config.stroke_width = sel.stroke_width;
-            self.config.highlight_width = sel.highlight_width;
-            self.config.blur_width = sel.blur_width;
-            self.config.blur_strength = sel.blur;
+            self.config.tools = sel.tools.clone();
             self.persist();
             return;
         }
@@ -1842,13 +1843,12 @@ impl App {
                 if area.w < 2 || area.h < 2 {
                     if matches!(mark, Mark::Blur(..)) {
                         let point = sel.drawing_origin;
-                        if let Some((index, Mark::Blur(_, radius))) =
+                        if let Some((index, _)) =
                             sel.edits.iter().enumerate().rev().find(
                                 |(_, mark)| matches!(mark, Mark::Blur(rect, _) if rect.contains(point)),
                             )
                         {
                             sel.blur_selection = Some(index);
-                            sel.blur = *radius;
                         }
                     }
                     invalidate(hwnd);
@@ -1894,23 +1894,15 @@ impl App {
         let Some(sel) = self.selection.as_ref() else { return };
         if sel.anchor.is_some() || sel.drawing.is_some() || sel.previewing
             || sel.region_drag.is_some() || sel.shape_drag.is_some() { return; }
-        let mut choices = if sel.editing() {
-            vec![
-                ("Цвет и толщина", Action::EditorMenu(EditorMenu::Appearance)),
-                ("Кисти", Action::EditorMenu(EditorMenu::Tools(ui::ToolGroup::Brushes))),
-                ("Фигуры", Action::EditorMenu(EditorMenu::Tools(ui::ToolGroup::Shapes))),
-                ("Скрыть данные", Action::EditorMenu(EditorMenu::Tools(ui::ToolGroup::Redaction))),
-                ("Текст", Action::Tool(Tool::Text)),
-                ("Нумерация", Action::Tool(Tool::Badge)),
-                ("Закрепить", Action::Pin),
-            ]
-        } else if sel.area_ready() && sel.mode == Mode::Video {
-            vec![
-                ("30 кадров/с", Action::VideoFps(30)),
-                ("60 кадров/с", Action::VideoFps(60)),
-                (if self.config.cursor { "Скрыть курсор" } else { "Показать курсор" }, Action::Cursor),
-            ]
-        } else {
+        if sel.editing() {
+            self.act(Action::EditorMenu(EditorMenu::More), Point::default());
+            return;
+        }
+        if sel.area_ready() && sel.mode == Mode::Video {
+            self.act(Action::EditorMenu(EditorMenu::Video), Point::default());
+            return;
+        }
+        let mut choices = {
             vec![("Область с разметкой", Action::Edit),
                  ("Сразу в буфер", Action::Shot), ("С прокруткой    L", Action::Scroll)]
         };
@@ -2014,13 +2006,19 @@ impl App {
                     }
                 }
             }
-            Action::Tool(tool) => {
-                if let Some(sel) = self.selection.as_mut() {
-                    sel.tool = tool;
-                    sel.editor_menu = None;
-                    sel.move_region = false;
-                    if tool != Tool::Blur {
+            Action::Tool(tool) | Action::ToolOption(tool) => {
+                if let Some(sel) = self.selection.as_mut().filter(|s| s.editing()) {
+                    if sel.tool != tool || sel.move_region {
                         sel.blur_selection = None;
+                    }
+                    sel.tool = tool;
+                    if !matches!(action, Action::ToolOption(_)) {
+                        sel.editor_menu = None;
+                    }
+                    sel.move_region = false;
+                    if sel.tools.remember(tool) {
+                        self.config.tools = sel.tools.clone();
+                        self.persist();
                     }
                     invalidate(self.overlay);
                 }
@@ -2033,11 +2031,12 @@ impl App {
             }
             Action::Color(index) => {
                 if let Some(sel) = self.selection.as_mut() {
-                    let color = capture::COLORS[index];
-                    sel.color = color;
-                    self.config.mark_color = color;
-                    self.persist();
-                    invalidate(self.overlay);
+                    if let Some(tool) = sel.editor_menu.and_then(|m| sel.options_tool(m)).filter(|t| t.has_color()) {
+                        sel.tools.edit(tool).color = capture::COLORS[index];
+                        self.config.tools = sel.tools.clone();
+                        self.persist();
+                        invalidate(self.overlay);
+                    }
                 }
             }
             Action::Undo => self.undo(),
@@ -2075,25 +2074,25 @@ impl App {
             Action::BlurStrength | Action::StrokeWidth => {
                 if let Some(sel) = self.selection.as_ref() {
                     let (panel, bounds, sf) = self.overlay_position(sel);
-                    if let Some(track) =
-                        Self::editor_popover(sel, panel, bounds, sf).and_then(|(popover, menu)| {
-                            (menu == EditorMenu::Appearance)
-                                .then(|| Self::editor_slider(sel.tool, popover, sf, action))
-                                .flatten()
-                        })
-                    {
+                    let param = Self::editor_popover(sel, panel, bounds, sf).and_then(|(popover, menu)| {
+                        let tool = sel.options_tool(menu)?;
+                        Self::editor_slider(menu, tool, popover, sf, action).map(|track| (tool, track))
+                    });
+                    if let Some((tool, track)) = param {
                         let sel = self.selection.as_mut().unwrap();
-                        sel.slider_drag = Some((action, track));
-                        set_edit_param(sel, action, track, p);
-                        unsafe {
-                            SetCapture(self.overlay);
-                        }
+                        sel.slider_drag = Some((action, tool, track));
+                        set_edit_param(sel, action, tool, track, p);
+                        unsafe { SetCapture(self.overlay); }
                         invalidate(self.overlay);
                     }
                 }
             }
             Action::MovePanel => {}
-            Action::CustomColor => self.open_input(InputKind::Color),
+            Action::CustomColor => {
+                if let Some(tool) = self.selection.as_ref().and_then(|s| s.editor_menu.and_then(|m| s.options_tool(m))).filter(|t|t.has_color()) {
+                    self.open_input(InputKind::Color(tool));
+                }
+            }
             Action::VideoFps(fps) => {
                 if let Some(sel) = self.selection.as_mut() {
                     sel.fps = fps;
@@ -2455,7 +2454,7 @@ impl App {
         }
         self.cancel_remap();
         let (m, _, work) = monitor(cursor());
-        let (width, height) = if matches!(kind, InputKind::Color) {
+        let (width, height) = if matches!(kind, InputKind::Color(_)) {
             (palette::WIDTH, palette::HEIGHT)
         } else {
             (464, 154)
@@ -2469,11 +2468,11 @@ impl App {
                 Rect::new(16, 54, 432, 35),
             ),
             InputKind::Text(_) => ("".into(), Rect::new(16, 54, 432, 35)),
-            InputKind::Color => {
+            InputKind::Color(tool) => {
                 let color = self
                     .selection
                     .as_ref()
-                    .map_or(self.config.custom_color, |sel| sel.color);
+                    .map_or(self.config.custom_color, |sel| sel.tools.get(tool).color);
                 let input = ColorInput::new(color);
                 let value = input.picker.hex().into();
                 palette = Some(input);
@@ -2558,20 +2557,20 @@ impl App {
                 if let Some(sel) = self.selection.as_mut() {
                     let text = String::from_utf16_lossy(&value);
                     if !text.trim().is_empty() {
-                        sel.edits.push(Mark::Text(p, text, sel.color));
+                        sel.edits.push(Mark::Text(p, text, sel.tools.get(Tool::Text).color));
                         sel.render();
                     }
                     invalidate(self.overlay);
                     foreground(self.overlay);
                 }
             }
-            InputKind::Color => {
+            InputKind::Color(tool) => {
                 if let Some(color) = color {
                     if let Some(sel) = self.selection.as_mut() {
-                        sel.color = color;
+                        sel.tools.edit(tool).color = color;
+                        self.config.tools = sel.tools.clone();
                     }
                     self.config.custom_color = color;
-                    self.config.mark_color = color;
                     self.persist();
                 }
                 invalidate(self.overlay);
@@ -2774,27 +2773,25 @@ fn mark_bounds(mark: &Mark) -> Rect {
         }
     }
 }
-fn set_edit_param(sel: &mut Selection, action: Action, slider: Rect, p: Point) {
-    let ratio = ((p.x - slider.x) as f64 / slider.w.max(1) as f64).clamp(0., 1.);
+fn set_edit_param(sel: &mut Selection, action: Action, tool: Tool, slider: Rect, p: Point) {
+    let fraction = ((p.x - slider.x) as f64 / slider.w.max(1) as f64).clamp(0., 1.);
     match action {
         Action::StrokeWidth => {
-            let (_, _, min, max) = sel.stroke_measure();
-            let value = (f64::from(min) + ratio * f64::from(max - min)).round() as u32;
-            match sel.tool {
-                Tool::BlurBrush => sel.blur_width = value,
-                Tool::Highlight => sel.highlight_width = value,
-                _ => sel.stroke_width = value,
+            if let Some((_, min, max)) = tool.width_limits() {
+                let value = (min as f64 + fraction * (max - min) as f64).round() as u32;
+                sel.tools.edit(tool).width = value;
             }
         }
-        Action::BlurStrength => {
-            sel.blur = (3. + ratio * 37.).round() as u32;
-            if let Some(Mark::Blur(_, strength)) =
-                sel.blur_selection.and_then(|i| sel.edits.get_mut(i))
+        Action::BlurStrength if tool.has_strength() => {
+            let value = (3. + fraction * 37.).round() as u32;
+            sel.tools.edit(tool).strength = value;
+            // Adjust an existing blur only if the user explicitly selected that same area.
+            if tool == Tool::Blur && sel.tool == Tool::Blur
+                && let Some(Mark::Blur(_, strength)) = sel.blur_selection.and_then(|i| sel.edits.get_mut(i))
+                && *strength != value
             {
-                if *strength != sel.blur {
-                    *strength = sel.blur;
-                    sel.render();
-                }
+                *strength = value;
+                sel.render();
             }
         }
         _ => {}

@@ -4,81 +4,19 @@ use crate::native::*;
 use srez_ui::{Area, Canvas};
 use windows_sys::Win32::Graphics::Gdi::HDC;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Tool {
-    Pen,
-    Highlight,
-    Line,
-    Arrow,
-    Box,
-    Ellipse,
-    Badge,
-    Text,
-    Blur,
-    BlurBrush,
-    Mask,
-}
-impl Tool {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Pen => "Перо",
-            Self::Highlight => "Маркер",
-            Self::Line => "Линия",
-            Self::Arrow => "Стрелка",
-            Self::Box => "Рамка",
-            Self::Ellipse => "Эллипс",
-            Self::Badge => "Нумерация шагов",
-            Self::Text => "Текст",
-            Self::Blur => "Размытие области",
-            Self::BlurBrush => "Кисть блюра",
-            Self::Mask => "Заливка",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Line => "Линия · Shift — 45°",
-            Self::Arrow => "Стрелка · Shift — 45°",
-            Self::Box => "Рамка · Shift — квадрат",
-            Self::Ellipse => "Эллипс · Shift — круг",
-            _ => self.name(),
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ToolGroup {
-    Brushes,
-    Shapes,
-    Redaction,
-}
-
-impl ToolGroup {
-    pub fn tools(self) -> &'static [Tool] {
-        match self {
-            Self::Brushes => &[Tool::Pen, Tool::Highlight, Tool::BlurBrush],
-            Self::Shapes => &[Tool::Box, Tool::Ellipse, Tool::Line, Tool::Arrow],
-            Self::Redaction => &[Tool::Blur, Tool::Mask],
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Brushes => "Кисти",
-            Self::Shapes => "Фигуры",
-            Self::Redaction => "Скрыть данные",
-        }
-    }
-}
+pub use crate::markup::{Tool, ToolGroup};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EditorMenu {
     Tools(ToolGroup),
     Appearance,
+    More,
+    Video,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     Crop, Eye, Screen, Record, Muted, Silent, Play, Folder,
+    Chevron, More, Spacer,
     Shot,
     Video,
     Scroll,
@@ -102,7 +40,6 @@ pub enum Icon {
     Stop,
     MoveRegion,
     Plus,
-    Palette,
     Minus,
     Fit,
     Confirm,
@@ -139,6 +76,7 @@ pub enum Action {
     FinishScroll,
     CancelScroll,
     Tool(Tool),
+    ToolOption(Tool),
     EditorMenu(EditorMenu),
     Color(usize),
     Undo,
@@ -279,6 +217,9 @@ pub fn frame_from_rgba(image: tiny_skia::Pixmap) -> Frame {
 impl Icon {
     fn name(self) -> &'static str {
         match self {
+            Self::Spacer => "",
+            Self::Chevron => "chevron_down",
+            Self::More => "more_horizontal",
             Self::Shot => "camera",
             Self::Video => "video",
             Self::Crop => "crop",
@@ -306,9 +247,10 @@ impl Icon {
             Self::Plus => "zoom_in",
             Self::Minus => "zoom_out",
             Self::Confirm => "checkmark",
-            Self::Highlight | Self::Line => "edit",
-            Self::Badge | Self::Ellipse => "record",
-            Self::Palette => "settings",
+            Self::Highlight => "highlighter",
+            Self::Line => "diagonal_line",
+            Self::Badge => "record",
+            Self::Ellipse => "ellipse_outline",
         }
     }
 }

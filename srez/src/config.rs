@@ -99,6 +99,7 @@ pub struct Config {
     pub highlight_width: u32,
     pub blur_width: u32,
     pub blur_strength: u32,
+    pub tools: crate::markup::ToolPrefs,
     #[serde(default)]
     pub(crate) palette_version: u32,
     pub mark_color: (u8, u8, u8),
@@ -132,6 +133,7 @@ impl Default for Config {
             highlight_width: 22,
             blur_width: 44,
             blur_strength: 15,
+            tools: Default::default(),
             palette_version: 2,
             mark_color: crate::capture::COLORS[0],
             custom_color: (194, 68, 46),
