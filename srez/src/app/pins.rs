@@ -245,6 +245,7 @@ impl App {
         sel.set_mode(Mode::Edit);
         sel.target = area.offset(-sel.desk.x, -sel.desk.y);
         sel.pin_target = Some(window as isize);
+        sel.move_region = false;
         sel.pixels = Some((*frame).clone());
         sel.render();
         invalidate(self.overlay);

@@ -217,6 +217,7 @@ impl Button {
         let style = self.style;
         let (bg, edge, fg) = match style {
             Style::Plain if over => (colors.wash, colors.wash, colors.accent),
+            Style::Plain if self.action == Action::SaveExport => (colors.field, colors.field, colors.ink),
             Style::Plain => (colors.paper, colors.paper, colors.ink),
             Style::Active => (colors.tint, colors.tint, colors.accent),
             Style::Primary => (if over { colors.accent_hover } else { colors.accent }, colors.accent, colors.white),
@@ -231,7 +232,8 @@ impl Button {
         let w = (r.w as f32 / scale).round() as i32;
         let h = (r.h as f32 / scale).round() as i32;
         let Some(mut surface) = Canvas::with_background(
-            r.w as u32, r.h as u32, w, h, colors.paper,
+            r.w as u32, r.h as u32, w, h,
+            if matches!(self.action, Action::SaveExport | Action::CopyExport) { colors.field } else { colors.paper },
         ) else { return };
         surface.rounded(Area(0, 0, w, h), 6., bg, (edge != bg).then_some(edge));
         let text = if let Some(icon) = self.icon {
@@ -247,7 +249,8 @@ impl Button {
             if let Some(glyph) = crate::glyphs::icon(icon.name(), s(16).max(1) as u32, fg) {
                 surface.picture(Area(pad, (h - 16) / 2, 16, 16), &glyph);
             }
-            Area(pad + 23, 0, w - pad - 24, h)
+            let start = pad + if matches!(self.action, Action::CopyShot) { 26 } else { 23 };
+            Area(start, 0, w - start - 1, h)
         } else {
             Area(0, 0, w, h)
         };

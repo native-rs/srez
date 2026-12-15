@@ -36,8 +36,23 @@ public sealed class SrezFixture : Form
         base.OnMouseWheel(e);
     }
 
+    Image desktop;
+    public void ShowSample(string path)
+    {
+        Invoke((Action)(() => {
+            if (desktop != null) desktop.Dispose();
+            desktop = String.IsNullOrEmpty(path) ? null : Image.FromFile(path);
+            Refresh();
+        }));
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
+        if (desktop != null)
+        {
+            e.Graphics.DrawImage(desktop, ClientRectangle);
+            return;
+        }
         e.Graphics.Clear(clicks % 2 == 0 ? Color.WhiteSmoke : Color.Lavender);
         for (int i = 0; i < 72; i++)
         {
@@ -435,6 +450,31 @@ try {
     [SrezDesktop]::Click($panelX + 380, $panelY + 22)
     $edit = Get-Image $before
     if ($edit[2] -eq $shot[2]) { throw 'Annotated image is identical to original.' }
+
+    # Repeat against the mockup landscape in the fixture window, without
+    # changing Windows wallpaper or substituting any part of the overlay.
+    if ($Screenshots -and $screen.Width -ge 840) {
+        try {
+            $fixture.ShowSample((Join-Path $PSScriptRoot 'fixtures/landscape.jpg'))
+            Start-Sleep -Milliseconds 250
+            Start-Capture
+            Select-Mode 50
+            $cx = $sx + [int]($screen.Width / 2)
+            $y = $sy + 164
+            [SrezDesktop]::Drag($cx - 382, $y, $cx + 382, $y + 286)
+            $bounds = [Drawing.Rectangle]::new($cx - 420, $y - 95, 840, 460)
+            Save-View 'landscape' $bounds
+            [SrezDesktop]::Click($cx - 140, $y + 321)
+            [SrezDesktop]::Drag($cx + 15, $y + 190, $cx + 164, $y + 80)
+            Save-View 'arrow' $bounds
+            $before = [SrezDesktop]::GetClipboardSequenceNumber()
+            if (![SrezDesktop]::PressEnter((Get-Window 'overlay'))) { throw 'Enter failed' }
+            $photo = Get-Image $before
+            if ($photo[0] -ne 764 -or $photo[1] -ne 286) { throw 'Capture included window chrome' }
+        } finally {
+            $fixture.ShowSample('')
+        }
+    }
 
     Write-Host 'Settings, screenshot, repeat, pin and brush menu passed.'
     Start-Capture

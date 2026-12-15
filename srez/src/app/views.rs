@@ -628,7 +628,7 @@ impl App {
                     for y in [target.y, target.y + target.h / 2, target.bottom()] {
                         if x == target.x + target.w / 2 && y == target.y + target.h / 2 { continue; }
                         let handle = Rect::new(x - d / 2, y - d / 2, d, d);
-                        round(dc, handle.inset(-1), s(2), (143,143,143), (143,143,143));
+                        round(dc, handle.offset(0, 1), s(2), (143,143,143), (143,143,143));
                         round(dc, handle, s(2), srez_ui::WHITE, srez_ui::WHITE);
                     }
                 }
@@ -673,8 +673,8 @@ impl App {
                 }
             }
             if sel.pin_target.is_none() && sel.drawing.is_none() {
-                let w = s(84).min(area.w);
-                let x = target.x.clamp(area.x, area.right() - w);
+                let w = s(83).min(area.w);
+                let x = (target.x - s(1)).clamp(area.x, area.right() - w);
                 let y = if target.y >= area.y + s(36) {
                     target.y - s(34)
                 } else {

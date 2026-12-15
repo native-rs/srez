@@ -2236,7 +2236,7 @@ impl App {
                 }
             }
             if let Some(sel) = self.selection.as_mut().filter(|sel| {
-                (sel.area_ready() || (sel.editing() && sel.move_region))
+                (sel.area_ready() || (sel.editing() && sel.move_region && !sel.previewing && sel.pin_target.is_none()))
                     && sel.region_drag.is_none()
                     && sel.shape_drag.is_none()
                     && sel.drawing.is_none()
