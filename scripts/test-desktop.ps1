@@ -179,6 +179,34 @@ public static class SrezDesktop
         Thread.Sleep(80);
         mouse_event(4, 0, 0, 0, UIntPtr.Zero);
     }
+    // Sample a blank patch of the fixture *before* mouse-up. A single jump
+    // followed by a correct clipboard image would not catch stale drag frames.
+    public static void CheckLargeSelection(Rectangle screen)
+    {
+        int left = screen.Left + 22, top = screen.Top + 85;
+        int right = screen.Right - 30, bottom = screen.Bottom - 30;
+        int x = right - 40, y = screen.Top + screen.Height / 2 / 27 * 27 + 12;
+        SetCursorPos(left, top);
+        Thread.Sleep(60);
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        try {
+            Thread.Sleep(60);
+            for (int pass = 0; pass < 3; pass++) {
+                int start = pass == 0 ? left : pass == 1 ? right : right - 100;
+                int end = pass == 1 ? right - 100 : right;
+                for (int i = 1; i <= 20; i++) {
+                    SetCursorPos(start + (end - start) * i / 20,
+                        pass == 0 ? top + (bottom - top) * i / 20 : bottom);
+                    Thread.Sleep(8);
+                }
+                bool inside = pass != 1;
+                if (!SpinWait.SpinUntil(() => (Pixel(x, y).R > 175) == inside, 2000))
+                    throw new InvalidOperationException("Stale selection before mouse-up, pass " + pass);
+            }
+        }
+        finally { mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
+    }
+
     public static int[] Image()
     {
         if (!OpenClipboard(IntPtr.Zero)) return null;
@@ -408,6 +436,16 @@ try {
     Save-View 'settings-windows' $settings
     Message (Get-Window 'settings') 16
     Wait-Until 'settings closes' { !(Visible 'settings') }
+
+    $before = [SrezDesktop]::GetClipboardSequenceNumber()
+    Start-Capture
+    [SrezDesktop]::CheckLargeSelection($screen)
+    $large = Get-Image $before
+    if ($large[0] -ne ($screen.Width - 52) -or $large[1] -ne ($screen.Height - 115)) {
+        throw 'Final large selection differs from the mouse-up coordinates.'
+    }
+    Wait-Until 'large capture closes' { !(Visible 'overlay') }
+    Write-Host "Large selection ($($screen.Width)x$($screen.Height)): expansion, shrink and re-expansion passed."
 
     $before = [SrezDesktop]::GetClipboardSequenceNumber()
     Start-Capture

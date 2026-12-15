@@ -427,6 +427,39 @@ impl App {
     }
 
     pub(super) fn draw(&self, hwnd: HWND) {
+        if let Some(sel) = self.selection.as_ref().filter(|sel| {
+            hwnd == self.overlay
+                && (sel.anchor.is_some() || sel.region_drag.is_some())
+                && !sel.previewing
+                && sel.drawing.is_none()
+                && sel.live_blur.is_none()
+                && sel.rendered.as_ref().is_none_or(|frame| {
+                    sel.region_drag.is_some_and(|drag| {
+                        (frame.w, frame.h) == (drag.region.w, drag.region.h)
+                    })
+                })
+        }) {
+            let mut buffer = sel.drag_buffer.borrow_mut();
+            if buffer.is_none() {
+                // Fill the top-down BGRA slice once, even if the first paint
+                // only touches a few rows. The export source remains separate.
+                *buffer = Dib::from_frame(&sel.dim);
+            }
+            if let Some(buffer) = buffer.as_mut() {
+                let rendered = sel.region_drag.and_then(|drag| {
+                    sel.rendered.as_ref().map(|frame| (frame, drag.region))
+                });
+                paint_drag(
+                    hwnd,
+                    buffer,
+                    |pixels, changed| crate::selection::restore(
+                        pixels, &sel.dim, &sel.shot, sel.target, rendered, changed,
+                    ),
+                    |dc, dirty| self.paint_selection(dc, sel, dirty),
+                );
+                return;
+            }
+        }
         let colors = srez_ui::current_palette();
         paint(hwnd, |dc, dirty| {
             if hwnd == self.overlay {
@@ -561,8 +594,6 @@ impl App {
 
     fn paint_overlay(&self, dc: HDC, sel: &Selection, dirty: Rect) {
         let colors = srez_ui::current_palette();
-        let sf = sel.scale;
-        let s = |x| ui::scale(sf, x);
         let area = sel.shot.bounds();
         let target = sel.target;
         blit(dc, &sel.dim, area);
@@ -605,6 +636,14 @@ impl App {
                 RestoreDC(dc, saved);
             }
         }
+        self.paint_selection(dc, sel, dirty);
+    }
+
+    fn paint_selection(&self, dc: HDC, sel: &Selection, dirty: Rect) {
+        let colors = srez_ui::current_palette();
+        let sf = sel.scale;
+        let s = |x| ui::scale(sf, x);
+        let target = sel.target;
         if target.w > 1 && target.h > 1 {
             outline(dc, target.inset(-s(2)), srez_ui::WHITE, s(2).max(1));
             if let Some(mark) = sel.drawing.as_ref() {
@@ -616,7 +655,17 @@ impl App {
                 .filter(|&i| shape.is_none_or(|(index, _)| i != index))
                 .and_then(|i| sel.edits.get(i))
             {
-                outline(dc, sel.project_rect(*r).inset(-1), colors.accent, 1);
+                // During resize the marked pixels stay at the original desktop coordinates.
+                let outline_rect = sel.region_drag.map_or_else(
+                    || sel.project_rect(*r),
+                    |drag| r.offset(drag.region.x, drag.region.y),
+                );
+                let saved = unsafe { SaveDC(dc) };
+                if sel.region_drag.is_some() {
+                    unsafe { IntersectClipRect(dc, target.x, target.y, target.right(), target.bottom()); }
+                }
+                outline(dc, outline_rect.inset(-1), colors.accent, 1);
+                unsafe { RestoreDC(dc, saved); }
             }
             if sel.pin_target.is_none()
                 && sel.anchor.is_none()
@@ -673,14 +722,7 @@ impl App {
                 }
             }
             if sel.pin_target.is_none() && sel.drawing.is_none() {
-                let w = s(83).min(area.w);
-                let x = (target.x - s(1)).clamp(area.x, area.right() - w);
-                let y = if target.y >= area.y + s(36) {
-                    target.y - s(34)
-                } else {
-                    target.y + s(9)
-                };
-                let tag = Rect::new(x, y, w, s(24));
+                let tag = crate::selection::tag(target, sel.shot.bounds(), sf);
                 let (width, height) = if sel.mode == Mode::Video {
                     (target.w & !1, target.h & !1)
                 } else {
@@ -698,12 +740,17 @@ impl App {
         {
             return;
         }
-        let (panel, buttons) = self.overlay_layout(sel);
-        let (_, bounds, sf) = self.overlay_position(sel);
+        let (panel, bounds, sf) = self.overlay_position(sel);
         let s = |x| ui::scale(sf, x);
         let menu = Self::editor_popover(sel, panel, bounds, sf);
-        ui::floating(dc, panel, sf, colors.paper);
         let mode_bar = Self::mode_bar(sel, panel, bounds, sf);
+        // RectVisible checks the actual GDI clip, not just its bounding box.
+        let visible = |r: Rect| unsafe { RectVisible(dc, &win_rect(r.inset(-s(40)))) != 0 };
+        if menu.is_none() && !visible(panel) && !mode_bar.is_some_and(visible) {
+            return;
+        }
+        let (_, buttons) = self.overlay_layout(sel);
+        ui::floating(dc, panel, sf, colors.paper);
         let divider = |bar: Rect, x| {
             fill(dc, Rect::new(bar.x + s(x), bar.y + s((BAR_HEIGHT - 18) / 2), 1, s(18)), colors.rule);
         };
