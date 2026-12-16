@@ -1,0 +1,42 @@
+name: QA Srez settings window only
+on:
+  push:
+    branches: [qa/srez-settings-window-chrome]
+    paths: ['.github/workflows/qa-srez-settings-window.yml']
+permissions:
+  contents: read
+jobs:
+  settings:
+    runs-on: windows-2025
+    timeout-minutes: 18
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Make the Windows SDK resource compiler available
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable fixture only' }
+          $dir = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
+          $rc = Get-ChildItem "$dir/*/x64/rc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$rc) { throw 'Missing Windows SDK resource compiler' }
+          $rc.DirectoryName >> $env:GITHUB_PATH
+      - name: Test settings control locations and keyboard traversal
+        run: cargo +1.100.1 test --locked --manifest-path srez/Cargo.toml settings::tests::
+      - name: Build only the Srez app with its pinned SDK chrome helper
+        run: cargo +1.100.1 build --locked --manifest-path srez/Cargo.toml --bin srez
+      - name: Drive the real settings with native Windows keyboard input
+        shell: pwsh
+        run: |
+          powershell.exe -STA -NoProfile -File scripts/test-settings-keyboard.ps1 -Binary srez/target/debug/srez.exe -Output "$env:RUNNER_TEMP/srez-settings-evidence"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: srez-settings-raw
+          path: ${{ runner.temp }}/srez-settings-evidence/*.png
+          if-no-files-found: warn
