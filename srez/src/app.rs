@@ -943,7 +943,7 @@ impl App {
                     false
                 };
                 let top = if hwnd == self.settings { 44 } else { 57 };
-                if area.contains(local) && p.y < ui::scale(s, top) && !control {
+                if p.x >= 0 && p.x < area.w && p.y >= 0 && p.y < ui::scale(s, top) && !control {
                     Some(HTCAPTION as isize)
                 } else if hwnd == self.settings && area.contains(local) {
                     // Its header actions are our client controls, not system caption buttons.
