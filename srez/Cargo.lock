@@ -185,6 +185,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-window-chrome"
+version = "0.1.0"
+source = "git+https://github.com/native-rs/sdk?rev=f84832bb0876d1e959e2ed7a1997ceb18994df27#f84832bb0876d1e959e2ed7a1997ceb18994df27"
+dependencies = [
+ "windows-sys",
+]
+
+[[package]]
 name = "owned_ttf_parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -289,6 +297,7 @@ name = "srez"
 version = "0.1.21"
 dependencies = [
  "native-contracts",
+ "native-window-chrome",
  "png",
  "serde",
  "serde_json",
