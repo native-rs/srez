@@ -155,27 +155,22 @@ pub fn hit(section: Section, clip: bool, x: i32, y: i32) -> Option<Control> {
 /// The same controls hit by the pointer, in traversal order. Optional actions
 /// do not leave a dead tab stop, and rows belong only to the selected page.
 #[cfg(any(windows, test))]
-fn focus_targets(section: Section, clip: bool) -> Vec<(Control, Area)> {
-    let mut targets: Vec<_> = SECTIONS
-        .iter()
-        .map(|&(tab, _, area)| (Control::Tab(tab), area))
-        .collect();
-    for (index, setting) in section.controls().iter().enumerate() {
+fn focus_targets(section: Section, clip: bool) -> impl Iterator<Item = (Control, Area)> {
+    let rows = section.controls().iter().enumerate().flat_map(|(index, setting)| {
         let area = row(index);
-        match *setting {
-            Setting::Control(control) => targets.push((control, area)),
-            Setting::Mode => targets.extend(MODES.iter().enumerate()
-                .map(|(i, &mode)| (Control::ChooseMode(mode), mode_choice(area, i)))),
-            Setting::Fps => targets.extend(RATES.iter().enumerate()
-                .map(|(i, &fps)| (Control::ChooseFps(fps), fps_choice(area, i)))),
-        }
-    }
-    targets.extend([(Control::Exit, EXIT), (Control::Update, UPDATE)]);
-    if clip {
-        targets.push((Control::History, HISTORY));
-    }
-    targets.push((Control::Close, CLOSE));
-    targets
+        let holders: [Option<(Control, Area)>; 4] = match *setting {
+            Setting::Control(control) => [Some((control, area)), None, None, None],
+            Setting::Mode => std::array::from_fn(|i| MODES.get(i).map(|&m| (Control::ChooseMode(m), mode_choice(area, i)))),
+            Setting::Fps => std::array::from_fn(|i| RATES.get(i).map(|&f| (Control::ChooseFps(f), fps_choice(area, i)))),
+        };
+        holders.into_iter().flatten()
+    });
+    SECTIONS.iter()
+        .map(|&(tab, _, area)| (Control::Tab(tab), area))
+        .chain(rows)
+        .chain([(Control::Exit, EXIT), (Control::Update, UPDATE)])
+        .chain(clip.then_some((Control::History, HISTORY)))
+        .chain([(Control::Close, CLOSE)])
 }
 
 #[cfg(any(windows, test))]
@@ -185,7 +180,7 @@ pub fn next_focus(
     current: Option<Control>,
     reverse: bool,
 ) -> Option<Control> {
-    let targets = focus_targets(section, clip);
+    let targets: Vec<_> = focus_targets(section, clip).collect();
     let len = targets.len();
     let index = current.and_then(|c| targets.iter().position(|&(v, _)| v == c));
     targets.get(match (index, reverse) {
@@ -199,7 +194,6 @@ pub fn next_focus(
 #[cfg(any(windows, test))]
 pub fn focus_area(section: Section, clip: bool, control: Control) -> Option<Area> {
     focus_targets(section, clip)
-        .into_iter()
         .find_map(|(c, area)| (c == control).then_some(area))
 }
 
@@ -628,7 +622,7 @@ mod tests {
     fn keyboard_covers_only_visible_controls_and_wraps_in_both_directions() {
         for &(page, _, _) in SECTIONS {
             for clip in [false, true] {
-                let targets = focus_targets(page, clip);
+                let targets: Vec<_> = focus_targets(page, clip).collect();
                 assert!(next_focus(page, clip, None, false) == Some(Control::Tab(Section::Capture)));
                 assert!(next_focus(page, clip, None, true) == Some(Control::Close));
                 for (i, &(control, Area(x, y, w, h))) in targets.iter().enumerate() {
