@@ -916,6 +916,21 @@ impl App {
             let frame = ui::frame_from_rgba(frame);
             blit(dc, &frame, area);
         }
+        let focus = self.settings_focus.filter(|_| unsafe { GetFocus() } == self.settings);
+        if let Some(srez_ui::Area(x, y, w, h)) =
+            focus.and_then(|c| settings::focus_area(self.settings_section, self.clip_available, c))
+        {
+            // Native focus cue over the existing canvas, independent of hover.
+            let px = |x| area.x + x * area.w / settings::WIDTH;
+            let py = |y| area.y + y * area.h / settings::HEIGHT;
+            let focus = RECT {
+                left: px(x + 2),
+                top: py(y + 2),
+                right: px(x + w - 2),
+                bottom: py(y + h - 2),
+            };
+            unsafe { DrawFocusRect(dc, &focus) };
+        }
     }
 
     fn paint_recorder(&self, dc: HDC, area: Rect) {
