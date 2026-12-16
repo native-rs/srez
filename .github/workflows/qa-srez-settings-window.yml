@@ -26,7 +26,7 @@ jobs:
           if (!$rc) { throw 'Missing Windows SDK resource compiler' }
           $rc.DirectoryName >> $env:GITHUB_PATH
       - name: Test settings control locations and keyboard traversal
-        run: cargo +1.100.1 test --locked --manifest-path srez/Cargo.toml settings::tests::
+        run: cargo +1.100.1 test --locked --manifest-path srez/Cargo.toml settings::tests
       - name: Build only the Srez app with its pinned SDK chrome helper
         run: cargo +1.100.1 build --locked --manifest-path srez/Cargo.toml --bin srez
       - name: Drive the real settings with native Windows keyboard input
