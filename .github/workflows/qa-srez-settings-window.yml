@@ -1,4 +1,4 @@
-name: QA Srez settings window only
+name: QA real Srez settings keyboard and frame
 on:
   push:
     branches: [qa/srez-settings-window-chrome]
