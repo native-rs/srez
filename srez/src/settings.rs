@@ -432,27 +432,7 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
                         || control == Control::Pin && view.listen == Some(true),
                 );
             }
-            Value::Switch(active) => {
-                let left = x + w - 40;
-                surface.rounded(
-                    Area(left, y + 17, 36, 20),
-                    11.,
-                    if active {
-                        colors.accent
-                    } else if over {
-                        colors.wash
-                    } else {
-                        colors.paper
-                    },
-                    (!active).then_some(colors.muted),
-                );
-                surface.rounded(
-                    Area(left + if active { 19 } else { 3 }, y + 20, 14, 14),
-                    8.,
-                    if active { colors.white } else { colors.muted },
-                    None,
-                );
-            }
+            Value::Switch(active) => draw_switch(&mut surface, area, active, over),
         }
     }
 
@@ -474,6 +454,38 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         false,
     );
     Some(surface.finish())
+}
+
+/// Rasterize the same Design switch model used by the SDK GPUI control,
+/// without loading GPUI or changing the Settings hit area or Windows focus.
+fn draw_switch(surface: &mut Canvas, row: Area, active: bool, hover: bool) {
+    use native_ui::{Control as SdkControl, Interaction, Rgb, Theme};
+    let paper = surface.palette.paper;
+    let theme = if paper == srez_ui::DARK.paper { Theme::DARK } else { Theme::LIGHT };
+    let paint = theme.paint(
+        SdkControl::Switch,
+        Interaction { selected: active, hovered: hover, ..Interaction::default() },
+    );
+    let metrics = theme.metrics;
+    let Area(x, y, width, height) = row;
+    let track_w = i32::from(metrics.switch_width);
+    let track_h = i32::from(metrics.switch_height);
+    let thumb = i32::from(metrics.switch_thumb);
+    let inset = i32::from(metrics.switch_inset);
+    let right = x + width - 4;
+    let left = right - track_w;
+    let top = y + (height - track_h) / 2;
+    let center = y + (height - thumb) / 2;
+    let background = Rgb(paper.0, paper.1, paper.2);
+    surface.rounded(
+        Area(left, top, track_w, track_h),
+        track_h as f32 / 2.,
+        paint.fill.over(background).components(),
+        paint.border.map(Rgb::components),
+    );
+    let thumb_x = if active { right - inset - thumb } else { left + inset };
+    let color = if active { theme.colors.ink } else { theme.colors.muted };
+    surface.rounded(Area(thumb_x, center, thumb, thumb), thumb as f32 / 2., color.components(), None);
 }
 
 fn text(

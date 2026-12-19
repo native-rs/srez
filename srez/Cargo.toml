@@ -2,9 +2,10 @@
 name = "srez"
 version = "0.1.23"
 edition = "2024"
-rust-version = "1.87"
+rust-version = "1.100"
 
 [dependencies]
+native-ui = { git = "https://github.com/native-rs/sdk", rev = "f84832bb0876d1e959e2ed7a1997ceb18994df27", default-features = false }
 native-contracts = { path = "../vendor/native-contracts" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

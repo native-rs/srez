@@ -185,6 +185,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-ui"
+version = "1.0.0"
+source = "git+https://github.com/native-rs/sdk?rev=f84832bb0876d1e959e2ed7a1997ceb18994df27#f84832bb0876d1e959e2ed7a1997ceb18994df27"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "native-window-chrome"
 version = "0.1.0"
 source = "git+https://github.com/native-rs/sdk?rev=f84832bb0876d1e959e2ed7a1997ceb18994df27#f84832bb0876d1e959e2ed7a1997ceb18994df27"
@@ -297,6 +305,7 @@ name = "srez"
 version = "0.1.23"
 dependencies = [
  "native-contracts",
+ "native-ui",
  "native-window-chrome",
  "png",
  "serde",
