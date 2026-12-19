@@ -136,12 +136,12 @@ $form.ShowInTaskbar=$false
 $app=$null
 try {
     if($upgrade){
-        $asset=if ($native) {'Srez-Preview-Setup-0.1.22-x64.exe'} elseif($wrapper) {'SrezSetup-0.1.22-x64.exe'} else {'Srez-0.1.22-x64.msi'}
-        $hash=if ($native) {'e2e514280cc15bec0624c0175e13e46677a50ec9a79b1921a0679d9b90a0f532'} elseif($wrapper) {'928b8ff9c15c1d46c2704abe1e444256047039780eda56a010e9533e7473874b'} else {'63ac45e05e182b2b3d746bd507b0cd66342798ba94a95600297ecafe34bfa0bb'}
+        $asset=if ($native) {'Srez-Preview-Setup-0.1.23-x64.exe'} elseif($wrapper) {'SrezSetup-0.1.23-x64.exe'} else {'Srez-0.1.23-x64.msi'}
+        $hash=if ($native) {'67b0a9a843e95441d2d08dc241cb000167cabfc625fee3a1023ea672ecb2daf4'} elseif($wrapper) {'4065008f07554079eb2e2b470639109bf991f7c9ea463b73170cfbe5e8d9e488'} else {'bacb9a02de37ee6160641ba9bdd38d0825fc25111138dfad6c70996c2bc63af8'}
         $old=Join-Path $env:RUNNER_TEMP $asset
-        Invoke-WebRequest "https://github.com/native-rs/srez/releases/download/v0.1.22/$asset" -OutFile $old
+        Invoke-WebRequest "https://github.com/native-rs/srez/releases/download/v0.1.23/$asset" -OutFile $old
         if((Get-FileHash $old -Algorithm SHA256).Hash -ine $hash){throw 'Wrong public predecessor bytes'}
-        Install-Actual $old '0.1.22'
+        Install-Actual $old '0.1.23'
         Settings
         $expected=($Scenario -eq 'upgrade-on')
         Ensure-Choice $expected
@@ -162,7 +162,7 @@ try {
         } finally {$lock.Dispose()}
         if((Get-FileHash $exe -Algorithm SHA256).Hash -ne $beforeExe -or (Get-FileHash $conf -Algorithm SHA256).Hash -ne $configHash){throw 'Rejected upgrade changed the old app or consent settings'}
         Check-Policy $before
-        Write-Host 'PASS locked native .22 did not modify old app, consent or Windows policies'
+        Write-Host 'PASS locked native .23 did not modify old app, consent or Windows policies'
     }
     Install-Actual $new $version ($Scenario -eq 'fresh-opt-in-wizard')
     Check-Policy $before
