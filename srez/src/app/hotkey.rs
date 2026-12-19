@@ -3,7 +3,7 @@ use super::{Hotkey, REMAP, WINDOWS_SNIPPING_START};
 use std::cell::Cell;
 use std::mem::{size_of, zeroed};
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 use windows_sys::Win32::Foundation::*;
@@ -12,16 +12,25 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 static HWND_TARGET: AtomicIsize = AtomicIsize::new(0);
-static PRIMARY: AtomicBool = AtomicBool::new(false);
+// The low bit authorizes the physical chord; the rest changes on each transition.
+static PRIMARY: AtomicUsize = AtomicUsize::new(0);
 static LEARN: AtomicBool = AtomicBool::new(false);
 thread_local! { static ACTIVE:Cell<u32>=const{Cell::new(0)}; }
 
 pub fn enable(on: bool) {
-    PRIMARY.store(on, Ordering::Release);
+    let bit = usize::from(on);
+    let _ = PRIMARY.fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+        (state & 1 != bit).then_some((state.wrapping_add(2) & !1) | bit)
+    });
 }
 
 pub fn primary_enabled() -> bool {
-    PRIMARY.load(Ordering::Acquire)
+    PRIMARY.load(Ordering::Acquire) & 1 != 0
+}
+
+pub fn accepts_capture(epoch: LPARAM) -> bool {
+    let now = PRIMARY.load(Ordering::Acquire);
+    now & 1 != 0 && now == epoch as usize
 }
 pub fn listen(on: bool) {
     LEARN.store(on, Ordering::Relaxed);
@@ -67,7 +76,8 @@ unsafe extern "system" fn handler(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         return 1;
     }
     let learn = LEARN.load(Ordering::Relaxed);
-    let primary = primary_enabled();
+    let epoch = PRIMARY.load(Ordering::Acquire);
+    let primary = epoch & 1 != 0;
     if !down || (!learn && (!primary || key != u32::from(Hotkey::CAPTURE.key))) {
         return pass();
     }
@@ -99,7 +109,7 @@ unsafe extern "system" fn handler(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             target,
             if learn { REMAP } else { WINDOWS_SNIPPING_START },
             ((mods as usize) << 8) | key as usize,
-            0,
+            if learn { 0 } else { epoch as LPARAM },
         );
         if mods & Hotkey::WIN != 0 {
             let input = |flags| INPUT {

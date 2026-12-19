@@ -846,7 +846,7 @@ impl App {
                         selected.mode = Mode::Shot;
                     }
                 }
-                WINDOWS_SNIPPING_START if hotkey::primary_enabled() => self.show_capture(),
+                WINDOWS_SNIPPING_START if hotkey::accepts_capture(l) => self.show_capture(),
                 START => self.show_capture(),
                 SETTINGS => self.show_settings(),
                 PIN_LAST => self.pin_last(),
