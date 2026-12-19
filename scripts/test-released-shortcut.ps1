@@ -28,12 +28,11 @@ $exe=Join-Path $dir 'Srez.exe'
 if((Test-Path $dir) -or (Test-Path $conf)){throw 'Expected fresh test profile'}
 foreach($id in 'hub','shell','clip','path'){if(Test-Path (Join-Path $catalog "native.$id.path")){throw "Not a standalone fixture: $id"}}
 function State {
-    $values=@(
-        Get-ItemPropertyValue $policy 'DisableSnippingTool' -ErrorAction SilentlyContinue
-        Get-ItemPropertyValue $owner 'PolicyOwned' -ErrorAction SilentlyContinue
-        Get-ItemPropertyValue $start 'Srez' -ErrorAction SilentlyContinue
-    )
-    return ConvertTo-Json -InputObject $values -Compress
+    return [ordered]@{
+        policy=(Get-ItemPropertyValue $policy 'DisableSnippingTool' -ErrorAction SilentlyContinue)
+        owner=(Get-ItemPropertyValue $owner 'PolicyOwned' -ErrorAction SilentlyContinue)
+        start=(Get-ItemPropertyValue $start 'Srez' -ErrorAction SilentlyContinue)
+    }
 }
 function Exec($path,$params) {
     $proc=Start-Process $path -ArgumentList $params -Wait -PassThru
@@ -58,6 +57,8 @@ $form.ShowInTaskbar=$false
 $app=$null
 try {
     if($native){Exec $file '/silent'}else{Exec msiexec ("/i " + [char]34 + $file + [char]34 + " /qn /norestart INSTALLFOLDER=" + [char]34 + $dir + [char]34 + " ADDLOCAL=Core SREZAUTORUN=0")}
+    $installedState=State
+    if($installedState.policy -ne $before.policy -or $installedState.owner -ne $before.owner -or $installedState.start){throw 'Fresh no-autorun install set a policy or a nonempty startup command'}
     $form.Show()
     [Windows.Forms.Application]::DoEvents()
     $app=Start-Process $exe -ArgumentList '--settings' -PassThru
@@ -71,7 +72,7 @@ try {
     Key '{TAB}'   # Win+Shift+S
     Key ' '       # opt-out; do not touch the separate policy
     Wait-Until { (Get-Content $conf -Raw | ConvertFrom-Json).take_snipping_shortcut -eq $false } 'Real settings did not turn off capture routing'
-    if((State) -cne $before){throw 'System policy or autorun changed when releasing the chord'}
+    if(((State) | ConvertTo-Json -Compress) -cne ($installedState | ConvertTo-Json -Compress)){throw 'System policy or autorun changed when releasing the chord'}
     Key '{ESC}'
     Wait-Until { ![SrezShortcutCheck]::IsWindowVisible($window) -and !$app.HasExited } 'Settings did not close or app exited'
     $form.Activate()
@@ -86,4 +87,4 @@ try {
     $form.Dispose()
 }
 if($native){Exec "$dir/Uninstall.exe" '/silent'}else{Exec msiexec ("/x " + [char]34 + $file + [char]34 + " /qn /norestart")}
-if((State) -cne $before -or (Test-Path $exe)){throw 'Uninstall changed policy or left the executable'}
+if(((State) | ConvertTo-Json -Compress) -cne ($before | ConvertTo-Json -Compress) -or (Test-Path $exe)){throw 'Uninstall changed policy or left the executable'}
