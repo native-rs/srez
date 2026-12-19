@@ -121,9 +121,11 @@ try {
 }
 if($native){Exec "$dir/Uninstall.exe" '/silent'}
 elseif($wrapper){
-    $owned=@(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemPropertyValue $_.PSPath 'DisplayName' -ErrorAction SilentlyContinue) -eq 'Srez' })
-    if($owned.Count -ne 1 -or $owned[0].PSChildName -notmatch '^\{[0-9A-Fa-f-]{36}\}\z'){throw 'Cannot identify own Srez MSI in isolated profile'}
-    Exec msiexec ("/x " + $owned[0].PSChildName + " /qn /norestart")
+    # The release workflow proves the wrapper embeds exactly this published MSI.
+    $package=Join-Path $env:RUNNER_TEMP 'Srez-0.1.22-x64.msi'
+    Invoke-WebRequest 'https://github.com/native-rs/srez/releases/download/v0.1.22/Srez-0.1.22-x64.msi' -OutFile $package
+    if((Get-FileHash $package -Algorithm SHA256).Hash -ine '63ac45e05e182b2b3d746bd507b0cd66342798ba94a95600297ecafe34bfa0bb'){throw 'Wrong embedded MSI fixture'}
+    Exec msiexec ("/x " + [char]34 + $package + [char]34 + " /qn /norestart")
 }
 else{Exec msiexec ("/x " + [char]34 + $file + [char]34 + " /qn /norestart")}
 if(((State) | ConvertTo-Json -Compress) -cne ($before | ConvertTo-Json -Compress) -or (Test-Path $exe)){throw 'Uninstall changed policy or left the executable'}
