@@ -674,3 +674,67 @@ pub fn show_in_folder(path: &Path) {
         );
     }
 }
+
+#[cfg(test)]
+mod offscreen_probe {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn four_k_edges_windows_dib() {
+        let (w,h) = (3840,2160);
+        let mut shot = Frame::new(w,h);
+        for (i,p) in shot.data.chunks_exact_mut(4).enumerate() {
+            p[0]=(i.wrapping_mul(17) >> 3) as u8; p[1]=(i>>6) as u8; p[2]=(i>>13) as u8;
+        }
+        let dim = shot.darken();
+        let start=Instant::now();
+        let src=Dib::from_frame(&dim).unwrap();
+        let init_ms=start.elapsed().as_secs_f64()*1000.;
+        let dst=Dib::from_frame(&dim).unwrap();
+        println!("SREZ4K kind=offscreen-windows-GDI surface={}x{} dib_first_alloc_copy_ms={:.3} shot_dim_2dib_bytes={} no_DWM_no_monitor_no_fps", w,h,init_ms,4*shot.data.len());
+        let mut previous=Rect::default();
+        for (name, small, large) in [
+            ("4px-corner",Rect::new(32,32,3680,2016),Rect::new(32,32,3684,2020)),
+            ("100px-edge",Rect::new(32,32,3580,2016),Rect::new(32,32,3680,2016)),
+            ("wide-jump",Rect::new(32,32,512,256),Rect::new(32,32,3680,2016)),
+        ] {
+            let mut times=Vec::new();
+            let mut counts=Vec::new();
+            for i in 0..44 {
+                let next=if i%2==0 {small} else {large};
+                let start=Instant::now();
+                let mut bands=Vec::<Rect>::with_capacity(16);
+                crate::selection::damage(previous,next,shot.bounds(),1.0,false,|r|bands.push(r));
+                // No input/region coalescing, toolbar painting or compositor: just the calculated bands.
+                unsafe { GdiFlush(); }
+                let bits=unsafe { std::slice::from_raw_parts_mut(src.pixels,shot.data.len()) };
+                for &r in &bands { crate::selection::restore(bits,&dim,&shot,next,None,r); }
+                for &r in &bands {
+                    assert_ne!(unsafe { BitBlt(dst.dc,r.x,r.y,r.w,r.h,src.dc,r.x,r.y,SRCCOPY) },0);
+                }
+                unsafe { GdiFlush(); }
+                let us=start.elapsed().as_secs_f64()*1_000_000.;
+                if i>=4 {
+                    times.push(us);
+                    counts.push(bands.iter().map(|r| (r.w as u64)*(r.h as u64)).sum::<u64>());
+                }
+                if i==42 || i==43 {
+                    // Verify every visible BGR value independently of the damage calculation.
+                    let displayed=unsafe { std::slice::from_raw_parts(dst.pixels,shot.data.len()) };
+                    for y in 0..h {
+                        let row=(y*w*4) as usize;
+                        for x in 0..w {
+                            let at=row+(4*x) as usize;
+                            let want=if x>=next.x && x<next.right() && y>=next.y && y<next.bottom(){ &shot.data } else { &dim.data };
+                            assert_eq!(&displayed[at..at+3],&want[at..at+3],"unexpected visible pixel at {x},{y}");
+                        }
+                    }
+                }
+                previous=next;
+            }
+            times.sort_by(f64::total_cmp);
+            println!("SREZ4K {} n={} median_us={:.2} p95_us={:.2} worst_us={:.2} max_requested_pixels={} BGR_reference=both_endpoints_passed",name,times.len(),(times[19]+times[20])/2.,times[37],times[39],counts.iter().max().unwrap());
+        }
+    }
+}

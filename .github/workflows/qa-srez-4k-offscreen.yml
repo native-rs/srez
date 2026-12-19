@@ -1,0 +1,31 @@
+name: Srez synthetic 4K working surfaces (not Win11 display FPS)
+on:
+  push:
+    branches: ['qa/srez-4k-offscreen-edges-62']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Locate Windows resources compiler
+        run: |
+          $bin=Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/bin'
+          $rc=Get-ChildItem "$bin/*/x64/rc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$rc) {throw 'No rc.exe'}
+          $rc.DirectoryName >> $env:GITHUB_PATH
+      - name: Measure exact selection helpers with offscreen Win32 DIBs; verify both endpoints byte by byte
+        run: |
+          cargo +1.100.1 test --release --locked --manifest-path srez/Cargo.toml four_k_edges_windows_dib -- --nocapture | Tee-Object measurements.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (@(Select-String 'BGR_reference=both_endpoints_passed' measurements.txt).Count -ne 3) { throw 'Incomplete probe' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-4k-edge-timing
+          path: measurements.txt
