@@ -136,12 +136,12 @@ $form.ShowInTaskbar=$false
 $app=$null
 try {
     if($upgrade){
-        $asset=if ($native) {'Srez-Preview-Setup-0.1.23-x64.exe'} elseif($wrapper) {'SrezSetup-0.1.23-x64.exe'} else {'Srez-0.1.23-x64.msi'}
-        $hash=if ($native) {'67b0a9a843e95441d2d08dc241cb000167cabfc625fee3a1023ea672ecb2daf4'} elseif($wrapper) {'4065008f07554079eb2e2b470639109bf991f7c9ea463b73170cfbe5e8d9e488'} else {'bacb9a02de37ee6160641ba9bdd38d0825fc25111138dfad6c70996c2bc63af8'}
+        $asset=if ($native) {'Srez-Preview-Setup-0.1.24-x64.exe'} elseif($wrapper) {'SrezSetup-0.1.24-x64.exe'} else {'Srez-0.1.24-x64.msi'}
+        $hash=if ($native) {'8a5ef1cf576241d120d77398c3921f9d3380ebe02bdf7fbbd137ed3d568e410a'} elseif($wrapper) {'ea71830324b5bc81da2acec8a5a22a28253b4b0d402d389ee2bbc172407524e6'} else {'58fa0a3bc01dbf6543b4fc5dce037552441e8e30b91ee78a52e67502bbccfc07'}
         $old=Join-Path $env:RUNNER_TEMP $asset
-        Invoke-WebRequest "https://github.com/native-rs/srez/releases/download/v0.1.23/$asset" -OutFile $old
+        Invoke-WebRequest "https://github.com/native-rs/srez/releases/download/v0.1.24/$asset" -OutFile $old
         if((Get-FileHash $old -Algorithm SHA256).Hash -ine $hash){throw 'Wrong public predecessor bytes'}
-        Install-Actual $old '0.1.23'
+        Install-Actual $old '0.1.24'
         Settings
         $expected=($Scenario -eq 'upgrade-on')
         Ensure-Choice $expected
@@ -162,9 +162,10 @@ try {
         } finally {$lock.Dispose()}
         if((Get-FileHash $exe -Algorithm SHA256).Hash -ne $beforeExe -or (Get-FileHash $conf -Algorithm SHA256).Hash -ne $configHash){throw 'Rejected upgrade changed the old app or consent settings'}
         Check-Policy $before
-        Write-Host 'PASS locked native .23 did not modify old app, consent or Windows policies'
+        Write-Host 'PASS locked native .24 did not modify old app, consent or Windows policies'
     }
     Install-Actual $new $version ($Scenario -eq 'fresh-opt-in-wizard')
+    & "$PSScriptRoot/verify-binding-payload.ps1" -Family $Family -Package $new -Exe $exe -Scenario "lifecycle-$Scenario"
     Check-Policy $before
     if($upgrade -and (Get-FileHash $conf -Algorithm SHA256).Hash -ne $configHash){throw 'Setup rewrote previous user preferences'}
     Settings

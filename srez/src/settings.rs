@@ -207,6 +207,7 @@ pub struct View<'a> {
     pub pin: Option<Hotkey>,
     pub listen: Option<bool>,
     pub hook_ok: bool,
+    pub integration_enabled: bool,
     pub snipping_blocked: bool,
     pub hover: Option<Control>,
     pub status: &'a str,
@@ -253,6 +254,8 @@ impl Control {
                 "Win + Shift + S",
                 Some(if !config.take_snipping_shortcut {
                     "Открывает штатные «Ножницы»"
+                } else if !view.integration_enabled {
+                    "Связь выключена. Сочетание у Windows"
                 } else if view.hook_ok {
                     "Открывает Срез"
                 } else {
@@ -566,6 +569,7 @@ pub fn preview(path: &std::path::Path, section: Section) -> Result<(), Box<dyn s
         pin: config.pin,
         listen: None,
         hook_ok: true,
+        integration_enabled: true,
         snipping_blocked: false,
         hover: None,
         status: "",

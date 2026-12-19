@@ -159,8 +159,13 @@ impl Config {
             .join("settings.json")
     }
 
+    #[cfg(test)]
     pub fn capture_binding(&self) -> Hotkey {
-        if self.capture == Hotkey::CAPTURE && !self.take_snipping_shortcut {
+        self.capture_binding_for(true)
+    }
+
+    pub fn capture_binding_for(&self, integration_enabled: bool) -> Hotkey {
+        if self.capture == Hotkey::CAPTURE && !(self.take_snipping_shortcut && integration_enabled) {
             if self.pin == Some(Hotkey::FALLBACK) {
                 Hotkey {
                     mods: Hotkey::FALLBACK.mods,
