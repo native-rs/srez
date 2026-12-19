@@ -5,9 +5,9 @@
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="media/logo-dark.svg"><img src="media/logo-light.svg" width="24" height="24" alt=""></picture> Сними нужное, отметь важное и сразу вставь результат в чат.
 
-**[Скачать Срез 0.1.18 Preview для Windows 11 x64](https://github.com/native-rs/srez/releases/download/v0.1.18/Srez-Preview-Setup-0.1.18-x64.exe)** · [SHA-256](https://github.com/native-rs/srez/releases/download/v0.1.18/Srez-Preview-Setup-0.1.18-x64.exe.sha256) · [Все выпуски](https://github.com/native-rs/srez/releases) · [Снимки интерфейса](#интерфейс-native) · [Каталог native.](https://github.com/native-rs#компоненты)
+**[Скачать Срез для Windows 11 x64](https://github.com/native-rs/srez/releases/latest)** · [Все выпуски](https://github.com/native-rs/srez/releases) · [Снимки интерфейса](#интерфейс-native)
 
-Предыдущий [стабильный выпуск 0.1.12](https://github.com/native-rs/srez/releases/tag/v0.1.12) доступен отдельно.
+В последнем выпуске для обычной установки выбери **SrezSetup-…-x64.exe** или **Srez-…-x64.msi**. Если устанавливал через Hub, нажми **Обновить** в Hub или выбери **Srez-Preview-Setup-…-x64.exe**. У каждого файла рядом есть его `.sha256`.
 
 ### Первый снимок
 
@@ -35,7 +35,7 @@
 
 ## Интерфейс native.
 
-В Preview 0.1.18 можно выбрать системную, светлую или тёмную тему через Hub.
+В Hub можно выбрать системную, светлую или тёмную тему.
 
 Захват запускается из трея или горячей клавишей. Выбери область, чтобы скопировать снимок, открыть разметку или начать запись.
 
