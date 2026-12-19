@@ -918,7 +918,7 @@ impl App {
                 self.snipping_status == crate::snipping::Status::Blocked, c));
         // Keep Windows' system cue if high contrast is on or unavailable.
         let (design_focus, system_focus) = match focus {
-            Some(_) if native_window_chrome::system_contrast() == native_window_chrome::Contrast::Standard => (focus, None),
+            Some(_) if SETTINGS_DESIGN_FOCUS.with(|value| value.get()) => (focus, None),
             _ => (None, focus),
         };
         if let Some(frame) = settings::render_focused(&view, area.w.max(1) as u32, area.h.max(1) as u32, design_focus) {

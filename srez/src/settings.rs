@@ -291,10 +291,6 @@ fn binding(key: Option<Hotkey>, listen: bool) -> String {
     }
 }
 
-pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
-    render_focused(view, w, h, None)
-}
-
 /// The focusable unit for setting rows is the entire clickable row, not just
 /// its switch glyph. Keyboard focus is painted last and never changes layout.
 pub fn render_focused(view: &View<'_>, w: u32, h: u32, focus: Option<Area>) -> Option<Pixmap> {
@@ -598,10 +594,11 @@ pub fn preview(path: &std::path::Path, section: Section) -> Result<(), Box<dyn s
         .and_then(|value| value.parse::<u32>().ok())
         .filter(|value| matches!(value, 100 | 125 | 150 | 200))
         .unwrap_or(150);
-    let pixmap = render(
+    let pixmap = render_focused(
         &view,
         WIDTH as u32 * scale / 100,
         HEIGHT as u32 * scale / 100,
+        None,
     )
     .ok_or("could not render settings")?;
     pixmap.save_png(path)?;
