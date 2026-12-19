@@ -1,0 +1,44 @@
+name: Published Srez 0.1.22 component registration lifecycle
+on:
+  push:
+    branches: [qa/srez-v022-live-marker-lifecycle]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [native, msi]
+    steps:
+      - name: Install published asset, observe registration, uninstall
+        shell: pwsh
+        env:
+          FAMILY: ${{ matrix.family }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $native=$env:FAMILY -eq 'native'
+          $asset=if ($native) {'Srez-Preview-Setup-0.1.22-x64.exe'} else {'Srez-0.1.22-x64.msi'}
+          $hash=if ($native) {'e2e514280cc15bec0624c0175e13e46677a50ec9a79b1921a0679d9b90a0f532'} else {'63ac45e05e182b2b3d746bd507b0cd66342798ba94a95600297ecafe34bfa0bb'}
+          $file=Join-Path $env:RUNNER_TEMP $asset
+          Invoke-WebRequest "https://github.com/native-rs/srez/releases/download/v0.1.22/$asset" -OutFile $file
+          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $hash) {throw 'Wrong public installer'}
+          $marker=Join-Path $env:LOCALAPPDATA 'native/components/native.srez.path'
+          if (Test-Path $marker) {throw 'Expected fresh test profile'}
+          $dir=if ($native) {Join-Path $env:LOCALAPPDATA 'Programs/native/Srez Preview'} else {Join-Path $env:LOCALAPPDATA 'Srez lifecycle fixture'}
+          function Exec($exe,$a){$p=Start-Process $exe -ArgumentList $a -Wait -PassThru;if($p.ExitCode -notin 0,3010){throw "$exe exit $($p.ExitCode)"}}
+          if ($native) {Exec $file '/silent'} else {Exec msiexec "/i `"$file`" /qn /norestart INSTALLFOLDER=`"$dir`" ADDLOCAL=Core SREZAUTORUN=0"}
+          $app=Join-Path $dir 'Srez.exe'
+          if (!(Test-Path $app)) {throw 'Published installer did not install its payload'}
+          $p=Start-Process $app -ArgumentList '--settings' -PassThru
+          for($i=0;$i -lt 100 -and !(Test-Path $marker);$i++){Start-Sleep -Milliseconds 100}
+          if (!(Test-Path $marker)) {throw 'Expected marker after settings launch'}
+          $data=[IO.File]::ReadAllText($marker).Trim()
+          if ([IO.Path]::GetFullPath($data) -ine [IO.Path]::GetFullPath($app)) {throw 'Marker points to different executable'}
+          if (!$p.HasExited) {Stop-Process -Id $p.Id;$p.WaitForExit(5000) | Out-Null}
+          if ($native) {Exec "$dir/Uninstall.exe" '/silent'} else {Exec msiexec "/x `"$file`" /qn /norestart"}
+          if (Test-Path $app) {throw 'Uninstall left the executable installed, cannot classify result'}
+          $left=Test-Path $marker
+          "family=$env:FAMILY official_sha256=$hash app_removed=True marker_survives=$left registered_path=$data"
+          if($left){throw 'Confirmed: uninstall left shared marker pointing at removed executable'}
