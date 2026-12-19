@@ -1,0 +1,37 @@
+name: Read the actual Srez Hub status-bar screenshots
+on:
+  push:
+    branches: [qa/real-hub-link-srez-status-proof]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  crop:
+    runs-on: windows-2025
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Wait for the exact UI run and screenshots (no product process or Bridge)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $expires=(Get-Date).AddMinutes(10)
+          do {
+            $r=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/50471963358" | ConvertFrom-Json
+            if ($LASTEXITCODE -or $r.head_sha -ne 'f46153b91580bece7d9bc6298916f7e32acfa490') {throw 'Unexpected UI run'}
+            if ($r.status -eq 'completed') {break}
+            Start-Sleep -Seconds 10
+          } while ((Get-Date) -lt $expires)
+          if ($r.status -ne 'completed') {throw 'UI evidence not ready in the bounded wait'}
+          $arts=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/50471963358/artifacts" | ConvertFrom-Json
+          if ($LASTEXITCODE -or @($arts.artifacts | Where-Object name -eq 'real-hub-srez-ui-evidence').Count -ne 1) {throw 'No screenshots available from the exact UI job'}
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50471963358
+          name: real-hub-srez-ui-evidence
+          path: exact-captured-frames
+      - name: Extract the original captured status strips
+        run: ./visual-tests/read-captured-hub-status.ps1 -Dir exact-captured-frames
