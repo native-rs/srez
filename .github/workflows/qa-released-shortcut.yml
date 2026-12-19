@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [native, msi]
+        lane: [native, msi, exe]
     steps:
       - uses: actions/checkout@v4
         with:
