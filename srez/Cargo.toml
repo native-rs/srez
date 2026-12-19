@@ -13,6 +13,8 @@ tiny-skia = "0.11"
 srez-ui = { path = "../srez-ui" }
 
 [target.'cfg(windows)'.dependencies]
+native-bridge = { git = "https://github.com/native-rs/bridge", rev = "9e259f8dda250699f5ff937f9549b802e9d83e2e" }
+native-integration-contracts = { package = "native-contracts", git = "https://github.com/native-rs/sdk", rev = "20a032efec294e3efb025d9d46b6d5470c52b8b6" }
 native-window-chrome = { git = "https://github.com/native-rs/sdk", rev = "f84832bb0876d1e959e2ed7a1997ceb18994df27" }
 sha2 = "0.10"
 windows = { version = "0.61", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_Performance"] }

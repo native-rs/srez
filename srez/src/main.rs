@@ -11,6 +11,8 @@ mod export;
 mod glyphs;
 mod markup;
 #[cfg(windows)]
+mod integration;
+#[cfg(windows)]
 mod native;
 mod palette;
 mod scroll;

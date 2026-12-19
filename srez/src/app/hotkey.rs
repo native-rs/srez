@@ -17,7 +17,11 @@ static LEARN: AtomicBool = AtomicBool::new(false);
 thread_local! { static ACTIVE:Cell<u32>=const{Cell::new(0)}; }
 
 pub fn enable(on: bool) {
-    PRIMARY.store(on, Ordering::Relaxed);
+    PRIMARY.store(on, Ordering::Release);
+}
+
+pub fn primary_enabled() -> bool {
+    PRIMARY.load(Ordering::Acquire)
 }
 pub fn listen(on: bool) {
     LEARN.store(on, Ordering::Relaxed);
@@ -63,7 +67,7 @@ unsafe extern "system" fn handler(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         return 1;
     }
     let learn = LEARN.load(Ordering::Relaxed);
-    let primary = PRIMARY.load(Ordering::Relaxed);
+    let primary = primary_enabled();
     if !down || (!learn && (!primary || key != u32::from(Hotkey::CAPTURE.key))) {
         return pass();
     }
