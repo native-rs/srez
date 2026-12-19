@@ -268,8 +268,42 @@ jobs:
           pwsh -NoLogo -NoProfile -STA -File ./scripts/test-shortcut-lifecycle.ps1 -Family $env:FAMILY -Scenario $env:SCENARIO -Candidate "candidate/$file"
           if($LASTEXITCODE){exit $LASTEXITCODE}
 
+  installed-binding:
+    needs: test-install
+    runs-on: windows-2025
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [native, msi]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: matrix.family == 'native'
+        with:
+          name: preview-setup
+          path: candidate
+      - uses: actions/download-artifact@v4
+        if: matrix.family == 'msi'
+        with:
+          name: srez-windows
+          path: candidate
+      - name: Build exact Bridge sender for installer QA only
+        run: cargo build --locked --release --example verify_windows_binding --manifest-path srez/Cargo.toml
+      - name: Verify live and cold binding decisions in installed Srez
+        env:
+          FAMILY: ${{ matrix.family }}
+        shell: pwsh
+        run: |
+          $v=(Get-Content release-version -Raw).Trim()
+          $file=if($env:FAMILY -eq 'native'){"Srez-Preview-Setup-$v-x64.exe"}else{"Srez-$v-x64.msi"}
+          pwsh -NoLogo -NoProfile -STA -File ./scripts/test-live-windows-binding.ps1 -Family $env:FAMILY -Candidate "candidate/$file" -Probe srez/target/release/examples/verify_windows_binding.exe
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+
   publish:
-    needs: [build, test-install, installed-preview, selection-feedback, shortcut-lifecycle]
+    needs: [build, test-install, installed-preview, selection-feedback, shortcut-lifecycle, installed-binding]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
