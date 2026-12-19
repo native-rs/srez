@@ -70,6 +70,8 @@ fi
 
 # MSI and the legacy EXE embedding it are only built from the stable executable.
 python3 srez-setup/stage.py "$work/ffmpeg/ffmpeg.exe" "$source_archive" "$stable"
+# This small helper is embedded in the MSI Binary table, not installed as an application.
+cp "$work/app-target/$target/release/srez-unregister.exe" srez-setup/payload/srez-unregister.exe
 ./srez-setup/make-msi.sh
 cargo build --locked --release --manifest-path srez-setup/Cargo.toml --target "$target"
 mkdir -p dist preview-files

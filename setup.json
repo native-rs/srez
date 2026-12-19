@@ -7,5 +7,6 @@
   "dir": "native\\Srez Preview",
   "arp": "native.Srez.Preview_is1",
   "display": "Srez Preview",
-  "register": ["--native-register"]
+  "register": ["--native-register"],
+  "unregister": ["--native-unregister"]
 }
