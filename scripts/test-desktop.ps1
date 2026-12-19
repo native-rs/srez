@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory = $true)][string]$Package,
     [string]$Replacement,
     [string]$Screenshots,
-    [string]$Setup
+    [string]$Setup,
+    [string]$SelectionReport
 )
 $ErrorActionPreference = 'Stop'
 
@@ -207,6 +208,41 @@ public static class SrezDesktop
         finally { mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
     }
 
+
+    // Measures input-to-visible-feedback, not display FPS. Pointer stays down throughout.
+    // Probe a flat synthetic patch in alternating dim/selected states to reject stale paints.
+    public static double[] TimeHeldEdge(Rectangle screen)
+    {
+        int left = screen.Left + 22, top = screen.Top + 85;
+        int right = screen.Right - 30, bottom = screen.Bottom - 30;
+        int x = right - 40, y = screen.Top + screen.Height / 2 / 27 * 27 + 12;
+        var samples = new double[26];
+        if (!SetCursorPos(left,top)) throw new InvalidOperationException("No desktop pointer");
+        Thread.Sleep(60); mouse_event(2,0,0,0,UIntPtr.Zero);
+        try {
+            Thread.Sleep(70);
+            if (!SetCursorPos(right - 100, bottom)) throw new InvalidOperationException("Cannot expand rectangle");
+            if (!SpinWait.SpinUntil(() => Pixel(x,y).R < 175, 2000)) throw new Exception("Probe not dim at initial edge");
+            Thread.Sleep(120);
+            for (int i=0; i<samples.Length; i++) {
+                bool inside = (i % 2 == 0);
+                if ((Pixel(x,y).R > 175) == inside) throw new Exception("Invalid transition baseline");
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                if (!SetCursorPos(inside ? right : right-100, bottom)) throw new Exception("No pointer");
+                while ((Pixel(x,y).R > 175) != inside) {
+                    if (watch.ElapsedMilliseconds >= 2000) throw new Exception("Stale edge before mouse up");
+                    Thread.Sleep(1);
+                }
+                samples[i]=watch.Elapsed.TotalMilliseconds;
+                Thread.Sleep(12);
+            }
+            // Final rectangle is deliberately large and known: check the resulting clipboard dimensions.
+            if (!SetCursorPos(right,bottom) || !SpinWait.SpinUntil(() => Pixel(x,y).R > 175,2000))
+                throw new Exception("Final edge did not arrive");
+        } finally { mouse_event(4,0,0,0,UIntPtr.Zero); }
+        return samples;
+    }
+
     public static int[] Image()
     {
         if (!OpenClipboard(IntPtr.Zero)) return null;
@@ -390,9 +426,15 @@ New-Item -ItemType Directory $root | Out-Null
 $local = $env:LOCALAPPDATA
 $app = $null
 try {
+    # Resolve mixed separators before passing a filename to the native msiexec argument parser.
+    $Package = (Get-Item -LiteralPath $Package -ErrorAction Stop).FullName
     $msiArguments = "/a `"$Package`" /qn TARGETDIR=`"$root`" /l*v `"$root\extract.log`""
     $extract = Start-Process msiexec.exe -ArgumentList $msiArguments -Wait -PassThru
-    if ($extract.ExitCode -notin 0, 3010) { throw "Extracting MSI failed: $($extract.ExitCode)" }
+    if ($extract.ExitCode -notin 0, 3010) {
+        Write-Host "MSI: $Package; size=$((Get-Item -LiteralPath $Package).Length)"
+        if (Test-Path "$root\extract.log") { Get-Content "$root\extract.log" -Tail 35 | Write-Host }
+        throw "Extracting MSI failed: $($extract.ExitCode)"
+    }
     $binary = Get-ChildItem $root -Recurse -Filter 'Srez.exe' | Select-Object -First 1
     if (!$binary) { throw 'Srez.exe is missing from package.' }
     if ($Setup) { Test-SetupWindow }
@@ -411,6 +453,23 @@ try {
     $app = Start-Process $binary.FullName -PassThru
     Wait-Until 'Srez service window exists' { (Get-Window 'service') -ne [IntPtr]::Zero }
     $service = Get-Window 'service'
+    if ($SelectionReport) {
+        if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') { throw 'Synthetic timing fixture requires a disposable Windows desktop' }
+        $before = [SrezDesktop]::GetClipboardSequenceNumber()
+        # Enter through the supported public capture route, not a private WM message.
+        $activate = Start-Process $binary.FullName -ArgumentList '--native-capture' -Wait -PassThru
+        if ($activate.ExitCode) { throw "Capture entry point exited $($activate.ExitCode)" }
+        Wait-Until 'public capture command shows overlay' { Visible 'overlay' }
+        $times = [SrezDesktop]::TimeHeldEdge($screen)
+        $large = Get-Image $before
+        if ($large[0] -ne ($screen.Width-52) -or $large[1] -ne ($screen.Height-115)) { throw 'Mouse-up rectangle differs from observed edge' }
+        $measured = @($times | Select-Object -Skip 2 | Sort-Object)
+        $median = ($measured[11]+$measured[12])/2
+        $result = [ordered]@{packageSha256=(Get-FileHash $Package).Hash; exeSha256=(Get-FileHash $binary.FullName).Hash; exeVersion=$binary.VersionInfo.FileVersion; os=[Environment]::OSVersion.Version.ToString(); desktop=@($screen.Width,$screen.Height); selection=@($large[0],$large[1]); measured=24; discardedWarmup=2; p50ms=$median; p95ms=$measured[22]; maxMs=$measured[23]; chronologicalMs=@($times); metric='pointer move to observed edge under held button on synthetic desktop, includes pixel probe/timer; not display FPS' }
+        $result | ConvertTo-Json | Set-Content -Encoding UTF8 $SelectionReport
+        Write-Host "Held near-fullscreen edge $($large[0])x$($large[1]): median=$median ms, p95=$($measured[22]) ms"
+        return
+    }
     Message $service 32780
     Wait-Until 'settings opens' { Visible 'settings' }
     $settings = [SrezDesktop]::Bounds((Get-Window 'settings'))

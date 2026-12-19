@@ -152,6 +152,51 @@ pub fn hit(section: Section, clip: bool, x: i32, y: i32) -> Option<Control> {
     })
 }
 
+/// The same controls hit by the pointer, in traversal order. Optional actions
+/// do not leave a dead tab stop, and rows belong only to the selected page.
+#[cfg(any(windows, test))]
+fn focus_targets(section: Section, clip: bool) -> impl Iterator<Item = (Control, Area)> {
+    let rows = section.controls().iter().enumerate().flat_map(|(index, setting)| {
+        let area = row(index);
+        let holders: [Option<(Control, Area)>; 4] = match *setting {
+            Setting::Control(control) => [Some((control, area)), None, None, None],
+            Setting::Mode => std::array::from_fn(|i| MODES.get(i).map(|&m| (Control::ChooseMode(m), mode_choice(area, i)))),
+            Setting::Fps => std::array::from_fn(|i| RATES.get(i).map(|&f| (Control::ChooseFps(f), fps_choice(area, i)))),
+        };
+        holders.into_iter().flatten()
+    });
+    SECTIONS.iter()
+        .map(|&(tab, _, area)| (Control::Tab(tab), area))
+        .chain(rows)
+        .chain([(Control::Exit, EXIT), (Control::Update, UPDATE)])
+        .chain(clip.then_some((Control::History, HISTORY)))
+        .chain([(Control::Close, CLOSE)])
+}
+
+#[cfg(any(windows, test))]
+pub fn next_focus(
+    section: Section,
+    clip: bool,
+    current: Option<Control>,
+    reverse: bool,
+) -> Option<Control> {
+    let targets: Vec<_> = focus_targets(section, clip).collect();
+    let len = targets.len();
+    let index = current.and_then(|c| targets.iter().position(|&(v, _)| v == c));
+    targets.get(match (index, reverse) {
+        (Some(i), false) => (i + 1) % len,
+        (Some(i), true) => (i + len - 1) % len,
+        (None, false) => 0,
+        (None, true) => len - 1,
+    }).map(|&(c, _)| c)
+}
+
+#[cfg(any(windows, test))]
+pub fn focus_area(section: Section, clip: bool, control: Control) -> Option<Area> {
+    focus_targets(section, clip)
+        .find_map(|(c, area)| (c == control).then_some(area))
+}
+
 pub struct View<'a> {
     pub section: Section,
     pub clip: bool,
@@ -569,6 +614,26 @@ mod tests {
                         assert!(hit(tab, false, a.0 + a.2 - 15, a.1 + 25) == Some(c))
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn keyboard_covers_only_visible_controls_and_wraps_in_both_directions() {
+        for &(page, _, _) in SECTIONS {
+            for clip in [false, true] {
+                let targets: Vec<_> = focus_targets(page, clip).collect();
+                assert!(next_focus(page, clip, None, false) == Some(Control::Tab(Section::Capture)));
+                assert!(next_focus(page, clip, None, true) == Some(Control::Close));
+                for (i, &(control, Area(x, y, w, h))) in targets.iter().enumerate() {
+                    let c = Some(control);
+                    assert!(hit(page, clip, x + w / 2, y + h / 2) == c);
+                    assert!(next_focus(page, clip, c, false) == Some(targets[(i + 1) % targets.len()].0));
+                    assert!(next_focus(page, clip, c, true) == Some(targets[(i + targets.len() - 1) % targets.len()].0));
+                    assert!(focus_area(page, clip, control).is_some());
+                }
+                assert!(focus_area(page, clip, Control::History).is_some() == clip);
+                assert!(focus_area(page, clip, Control::ChooseFps(60)).is_some() == (page == Section::Video));
             }
         }
     }

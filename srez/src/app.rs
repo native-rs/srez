@@ -43,6 +43,8 @@ const INPUT_OK: u32 = WM_APP + 14;
 const INPUT_CANCEL: u32 = WM_APP + 15;
 const PIN_LAST: u32 = WM_APP + 16;
 const EXIT: u32 = WM_APP + 17;
+// Type marker for the one ordinary window; the other SrezWindow HWNDs keep popup behavior.
+const SETTINGS_FRAME: isize = 1;
 const MAIN_HOTKEY: i32 = 100;
 const PIN_HOTKEY: i32 = 101;
 const SCROLL_TIMER: usize = 3;
@@ -437,6 +439,7 @@ struct App {
     hook_ok: bool,
     settings_status: String,
     settings_section: crate::settings::Section,
+    settings_focus: Option<crate::settings::Control>,
     clip_available: bool,
     snipping_status: crate::snipping::Status,
     selection: Option<Selection>,
@@ -514,7 +517,7 @@ pub fn run() {
         let mut app = App {
             service,
             overlay: make("Срез · Захват", WS_EX_TOOLWINDOW | WS_EX_TOPMOST, hidden),
-            settings: make("Срез · Настройки", 0, hidden),
+            settings: make_settings(hidden),
             recorder: make(
                 "Срез · Запись",
                 WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
@@ -553,6 +556,7 @@ pub fn run() {
             hook_ok: hotkey::start(service),
             settings_status: update_error,
             settings_section: crate::settings::Section::default(),
+            settings_focus: None,
             clip_available: false,
             snipping_status: crate::snipping::status(),
             selection: None,
@@ -645,11 +649,29 @@ unsafe fn register_class() -> bool {
     RegisterClassExW(&wc) != 0
 }
 unsafe fn make(title: &str, ex: u32, r: Rect) -> HWND {
+    make_window(title, ex, WS_POPUP | WS_CLIPCHILDREN, r, null())
+}
+unsafe fn make_settings(r: Rect) -> HWND {
+    make_window(
+        "Срез · Настройки",
+        0,
+        WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN,
+        r,
+        std::ptr::without_provenance(SETTINGS_FRAME as usize),
+    )
+}
+unsafe fn make_window(
+    title: &str,
+    ex: u32,
+    style: WINDOW_STYLE,
+    r: Rect,
+    kind: *const std::ffi::c_void,
+) -> HWND {
     CreateWindowExW(
         ex,
         wide("SrezWindow").as_ptr(),
         wide(title).as_ptr(),
-        WS_POPUP | WS_CLIPCHILDREN,
+        style,
         r.x,
         r.y,
         r.w,
@@ -657,7 +679,7 @@ unsafe fn make(title: &str, ex: u32, r: Rect) -> HWND {
         null_mut(),
         null_mut(),
         GetModuleHandleW(null()),
-        null(),
+        kind,
     )
 }
 unsafe fn make_icon(resource: usize) -> HICON {
@@ -770,6 +792,25 @@ fn foreground(hwnd: HWND) {
 }
 
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if msg == WM_NCCREATE && l != 0
+        && (*(l as *const CREATESTRUCTW)).lpCreateParams.addr() == SETTINGS_FRAME as usize
+    {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, SETTINGS_FRAME);
+    }
+    if matches!(msg, WM_NCCALCSIZE | WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE)
+        && GetWindowLongPtrW(hwnd, GWLP_USERDATA) == SETTINGS_FRAME
+    {
+        if msg == WM_NCCALCSIZE {
+            // Paint our existing header across the client area; leave a maximized
+            // window's work-area geometry to Windows, with no custom rounded region.
+            if IsZoomed(hwnd) == 0 {
+                return 0;
+            }
+        } else {
+            let _ = native_window_chrome::apply_path_window_chrome(hwnd);
+            invalidate(hwnd);
+        }
+    }
     if msg == WM_ERASEBKGND {
         return 1;
     }
@@ -866,6 +907,11 @@ impl App {
                 self.overlay_cursor(Point::new(pt.x, pt.y));
                 Some(1)
             }
+            WM_SETFOCUS | WM_KILLFOCUS if hwnd == self.settings => {
+                invalidate(hwnd);
+                None
+            }
+            WM_KEYDOWN if hwnd == self.settings && self.settings_key(w as u16, l) => Some(0),
             WM_KEYDOWN | WM_SYSKEYDOWN if self.key(hwnd, w as u16) => Some(0),
             WM_NCHITTEST if self.recording_shades.contains(&hwnd) => Some(HTTRANSPARENT as LRESULT),
             WM_NCHITTEST
@@ -899,6 +945,9 @@ impl App {
                 let top = if hwnd == self.settings { 44 } else { 57 };
                 if p.x >= 0 && p.x < area.w && p.y >= 0 && p.y < ui::scale(s, top) && !control {
                     Some(HTCAPTION as isize)
+                } else if hwnd == self.settings && area.contains(local) {
+                    // Its header actions are our client controls, not system caption buttons.
+                    Some(HTCLIENT as isize)
                 } else {
                     None
                 }
@@ -1144,11 +1193,9 @@ impl App {
         let s = |x| ui::scale(self.settings_scale, x);
         let r = center(work, s(WIDTH), s(HEIGHT));
         self.hover = Point::new(-1, -1);
+        self.settings_focus = None;
         unsafe {
-            let corners = CreateRoundRectRgn(0, 0, r.w + 1, r.h + 1, s(16), s(16));
-            if SetWindowRgn(self.settings, corners, 1) == 0 {
-                DeleteObject(corners);
-            }
+            let _ = native_window_chrome::apply_path_window_chrome(self.settings);
         }
         place(self.settings, r, false);
         foreground(self.settings);
@@ -1466,53 +1513,11 @@ impl App {
             }
             invalidate(hwnd);
         } else if hwnd == self.settings {
-            use crate::settings::Control;
+            self.settings_focus = None;
             if let Some(control) = self.settings_action(p, client(hwnd)) {
-                if control == Control::Exit {
-                    self.cancel_remap();
-                    hide(self.settings);
-                    self.exit();
-                    return;
-                }
-                if control == Control::Close {
-                    self.cancel_remap();
-                    hide(self.settings);
-                    return;
-                }
-                if let Control::Tab(section) = control {
-                    self.cancel_remap();
-                    self.settings_section = section;
-                    invalidate(hwnd);
-                    return;
-                }
-                let action = match control {
-                    Control::Close | Control::Exit | Control::Tab(_) => unreachable!(),
-                    Control::History => {
-                        self.cancel_remap();
-                        std::thread::spawn(|| {
-                            use native_contracts::{Action, runtime::{request,Catalog}};
-                            if let (Ok(c),Ok(req))=(Catalog::current(), request("native.srez",Action::ClipOpen {})){
-                                let _ = c.dispatch(&req);
-                            }
-                        });
-                        return;
-                    }
-                    Control::Capture => Action::Hotkey(false),
-                    Control::Pin => Action::Hotkey(true),
-                    Control::ChooseMode(mode) => Action::DefaultMode(mode),
-                    Control::Remember => Action::Remember,
-                    Control::Folder => Action::Folder,
-                    Control::ChooseFps(fps) => Action::Fps(fps),
-                    Control::Mic => Action::Mic,
-                    Control::Sound => Action::Sound,
-                    Control::Cursor => Action::Cursor,
-                    Control::Autorun => Action::Autorun,
-                    Control::Snipping => Action::NativeSnipping,
-                    Control::SnippingShortcut => Action::SnippingShortcut,
-                    Control::Update => Action::Update,
-                };
-                self.act(action, p);
+                self.activate_setting(control, p);
             }
+            invalidate(hwnd);
         } else if hwnd == self.recorder {
             if let Some(action) = ui::hit(&self.record_layout(), p) {
                 if action == Action::Stop {
@@ -2204,6 +2209,97 @@ impl App {
         }
     }
 
+    fn activate_setting(&mut self, control: crate::settings::Control, p: Point) {
+        use crate::settings::Control;
+        let hwnd = self.settings;
+        if control == Control::Exit {
+            self.cancel_remap();
+            hide(self.settings);
+            self.exit();
+            return;
+        }
+        if control == Control::Close {
+            self.cancel_remap();
+            hide(self.settings);
+            return;
+        }
+        if let Control::Tab(section) = control {
+            self.cancel_remap();
+            self.settings_section = section;
+            invalidate(hwnd);
+            return;
+        }
+        let action = match control {
+            Control::Close | Control::Exit | Control::Tab(_) => unreachable!(),
+            Control::History => {
+                self.cancel_remap();
+                std::thread::spawn(|| {
+                    use native_contracts::{Action, runtime::{request,Catalog}};
+                    if let (Ok(c),Ok(req))=(Catalog::current(), request("native.srez",Action::ClipOpen {})){
+                        let _ = c.dispatch(&req);
+                    }
+                });
+                return;
+            }
+            Control::Capture => Action::Hotkey(false),
+            Control::Pin => Action::Hotkey(true),
+            Control::ChooseMode(mode) => Action::DefaultMode(mode),
+            Control::Remember => Action::Remember,
+            Control::Folder => Action::Folder,
+            Control::ChooseFps(fps) => Action::Fps(fps),
+            Control::Mic => Action::Mic,
+            Control::Sound => Action::Sound,
+            Control::Cursor => Action::Cursor,
+            Control::Autorun => Action::Autorun,
+            Control::Snipping => Action::NativeSnipping,
+            Control::SnippingShortcut => Action::SnippingShortcut,
+            Control::Update => Action::Update,
+        };
+        self.act(action, p);
+    }
+
+    fn settings_key(&mut self, key: u16, l: LPARAM) -> bool {
+        if self.listen.is_some() {
+            return false; // Existing remap and Esc handling owns this mode.
+        }
+        let down = |v| unsafe { GetKeyState(i32::from(v)) < 0 };
+        if down(VK_CONTROL) || down(VK_MENU) || down(VK_LWIN) || down(VK_RWIN) {
+            return false;
+        }
+        use crate::settings;
+        match key {
+            VK_TAB => {
+                self.hover = Point::new(-1, -1);
+                self.settings_focus = settings::next_focus(
+                    self.settings_section,
+                    self.clip_available,
+                    self.settings_focus,
+                    down(VK_SHIFT),
+                );
+                invalidate(self.settings);
+                true
+            }
+            VK_RETURN | VK_SPACE if self.settings_focus.is_some() => {
+                // A held activation key must not toggle the same action repeatedly.
+                if l & (1 << 30) == 0 {
+                    let control = self.settings_focus.unwrap();
+                    if settings::focus_area(self.settings_section, self.clip_available, control)
+                        .is_some()
+                    {
+                        self.activate_setting(control, Point::default());
+                        invalidate(self.settings);
+                    }
+                }
+                true
+            }
+            VK_ESCAPE => {
+                hide(self.settings);
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn key(&mut self, hwnd: HWND, key: u16) -> bool {
         if self.input.as_ref().is_some_and(|input| input.hwnd == hwnd)
             && matches!(key, VK_ESCAPE | VK_RETURN)
@@ -2213,6 +2309,9 @@ impl App {
         }
         if hwnd == self.settings && key == VK_TAB && self.listen.is_none() && unsafe { GetKeyState(VK_CONTROL as i32) < 0 } {
             self.settings_section = self.settings_section.next(unsafe {GetKeyState(VK_SHIFT as i32)<0});
+            if self.settings_focus.is_some() {
+                self.settings_focus = Some(crate::settings::Control::Tab(self.settings_section));
+            }
             invalidate(hwnd);
             return true;
         }
