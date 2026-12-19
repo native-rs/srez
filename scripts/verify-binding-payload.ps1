@@ -28,26 +28,48 @@ if($pe.Name -cne $record.installed_exe -or $pe.Length -ne $record.installed_exe_
 $arpBase='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
 if ($Family -eq 'native') {
     $arp=Get-ItemProperty (Join-Path $arpBase 'native.Srez.Preview_is1')
+    if (!$arp.UninstallString -or $arp.DisplayVersion -cne $v) {throw 'Expected normal app removal registration'}
+    $identity=$arp.PSChildName
     $kind='native-setup'
 } else {
-    $registered=@(Get-ChildItem -LiteralPath $arpBase | Get-ItemProperty | Where-Object {
-        $_.DisplayName -ceq 'Srez' -and $_.DisplayVersion -ceq $v -and $_.InstallLocation -and
-        [IO.Path]::GetFullPath($_.InstallLocation).TrimEnd('\') -ieq $pe.Directory.FullName
-    })
-    if ($registered.Count -ne 1) {throw 'Installed MSI identity is not unique'}
-    $arp=$registered[0]
+    # The per-user MSI is registered with Windows Installer, not necessarily
+    # a visible HKCU\...\Uninstall value. Verify exact ProductCode from the
+    # very MSI embedded in the graphical wrapper.
+    Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+using System.Text;
+public static class SrezInstallerProductQa {
+    [DllImport("msi.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
+    public static extern int MsiQueryProductStateW(string product);
+    [DllImport("msi.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
+    static extern uint MsiGetProductInfoW(string product, string property, StringBuilder value, ref uint capacity);
+    public static string Property(string product, string property) {
+        uint capacity=32768;
+        var value=new StringBuilder((int)capacity);
+        uint rc=MsiGetProductInfoW(product,property,value,ref capacity);
+        if(rc!=0) throw new System.ComponentModel.Win32Exception((int)rc);
+        return value.ToString();
+    }
+}
+'@
+    $identity=$build.msi_product_code
+    if ($identity -notmatch '^\{[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}$' -or
+        [SrezInstallerProductQa]::MsiQueryProductStateW($identity) -ne 5 -or
+        [SrezInstallerProductQa]::Property($identity,'VersionString') -cne $v -or
+        [IO.Path]::GetFullPath([SrezInstallerProductQa]::Property($identity,'InstallLocation')).TrimEnd('\') -ine $pe.Directory.FullName) {
+        throw 'Exact installed MSI identity and folder not registered'
+    }
     $kind=if ($Family -eq 'msi') {'msi'} else {'msi-wrapper'}
 }
-if (!$arp.UninstallString -or $arp.DisplayVersion -cne $v) {throw 'Expected normal app removal registration'}
 $proof=[ordered]@{
   schema='native.binding-evidence.v1'; repository_id=[long]$env:GITHUB_REPOSITORY_ID; component='native.srez';
   tag=$build.tag; source_commit=$build.source_commit; sdk_rev=$build.sdk_rev; bridge_rev=$build.bridge_rev;
   scenario=$Scenario; platform='windows-x64'; packages=@(
     [ordered]@{family=$kind; asset_name=$pkg.Name; asset_bytes=$pkg.Length; asset_sha256=$asset.asset_sha256;
       installed_exe=$pe.Name; installed_exe_bytes=$pe.Length; installed_exe_sha256=$record.installed_exe_sha256;
-      arp_identity=$arp.PSChildName; windows_run_id=[long]$env:GITHUB_RUN_ID}
+      arp_identity=$identity; windows_run_id=[long]$env:GITHUB_RUN_ID}
   )
 }
 $out=(New-Item -ItemType Directory -Force binding-evidence).FullName
 $proof | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out "native.srez-$Family-$Scenario.json") -Encoding utf8NoBOM
-Write-Host "Verified exact $kind package + $($pe.Name) digest $($record.installed_exe_sha256), ARP $($arp.PSChildName)"
+Write-Host "Verified exact $kind package + $($pe.Name) digest $($record.installed_exe_sha256), installation identity $identity"
