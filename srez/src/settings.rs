@@ -291,7 +291,9 @@ fn binding(key: Option<Hotkey>, listen: bool) -> String {
     }
 }
 
-pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
+/// The focusable unit for setting rows is the entire clickable row, not just
+/// its switch glyph. Keyboard focus is painted last and never changes layout.
+pub fn render_focused(view: &View<'_>, w: u32, h: u32, focus: Option<Area>) -> Option<Pixmap> {
     let mut surface = Canvas::new(w, h, WIDTH, HEIGHT)?;
     let colors = surface.palette;
     let hovered = |control| view.hover == Some(control);
@@ -456,6 +458,17 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         hovered(Control::Update),
         false,
     );
+    if let Some(Area(x, y, w, h)) = focus {
+        let theme = if colors.paper == srez_ui::DARK.paper { native_ui::Theme::DARK } else { native_ui::Theme::LIGHT };
+        let stroke = i32::from(theme.metrics.focus_width);
+        // One DIP clear of the border. The stroke lies on either side of its path.
+        let inset = 1 + (stroke + 1) / 2;
+        if stroke > 0 && w > inset * 2 && h > inset * 2 {
+            let radius = (i32::from(theme.metrics.control_radius) - inset).max(0);
+            surface.outline(Area(x + inset, y + inset, w - inset * 2, h - inset * 2),
+                radius as f32, stroke as f32, theme.colors.focus.components());
+        }
+    }
     Some(surface.finish())
 }
 
@@ -581,10 +594,11 @@ pub fn preview(path: &std::path::Path, section: Section) -> Result<(), Box<dyn s
         .and_then(|value| value.parse::<u32>().ok())
         .filter(|value| matches!(value, 100 | 125 | 150 | 200))
         .unwrap_or(150);
-    let pixmap = render(
+    let pixmap = render_focused(
         &view,
         WIDTH as u32 * scale / 100,
         HEIGHT as u32 * scale / 100,
+        None,
     )
     .ok_or("could not render settings")?;
     pixmap.save_png(path)?;

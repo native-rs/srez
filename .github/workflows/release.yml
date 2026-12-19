@@ -207,6 +207,33 @@ jobs:
           path: settings-proof
           if-no-files-found: warn
 
+  settings-focus:
+    name: Settings focus / ${{ matrix.scheme }}
+    needs: test-install
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        scheme: [light, dark]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-setup
+          path: candidate
+      - name: Compare release and candidate via installed Settings, on the same desktop
+        shell: pwsh
+        run: ./scripts/test-settings-focus-pair.ps1 -Scheme '${{ matrix.scheme }}' -Output "$pwd/focus-proof" -Candidate (Get-ChildItem candidate/Srez-Preview-Setup-*-x64.exe).FullName
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: settings-focus-${{ matrix.scheme }}
+          path: focus-proof/
+          if-no-files-found: warn
+
   selection-feedback:
     needs: build
     runs-on: windows-2025
