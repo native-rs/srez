@@ -43,11 +43,17 @@ public static class SrezShortcutCheck {
     }
 }
 '@
+
+function Read-RegistryValue([string]$path,[string]$name) {
+    $key=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($path.Substring(6))
+    if($null -eq $key){return $null}
+    try {return $key.GetValue($name)} finally {$key.Close()}
+}
 function State {
     return [ordered]@{
-        policy=(Get-ItemPropertyValue $policy 'DisableSnippingTool' -ErrorAction SilentlyContinue)
-        owner=(Get-ItemPropertyValue $owner 'PolicyOwned' -ErrorAction SilentlyContinue)
-        start=(Get-ItemPropertyValue $start 'Srez' -ErrorAction SilentlyContinue)
+        policy=(Read-RegistryValue $policy 'DisableSnippingTool')
+        owner=(Read-RegistryValue $owner 'PolicyOwned')
+        start=(Read-RegistryValue $start 'Srez')
     }
 }
 function Exec($path,$params) {
@@ -114,7 +120,7 @@ function Install-Actual($package,[string]$ver,[bool]$optIn=$false) {
 }
 function Check-Policy($before) {
     $after=State
-    if($after.policy -cne $before.policy -or $after.owner -cne $before.owner){
+    if($after.policy -cne $before.policy -or $after.owner -cne $before.owner -or [string]$after.start -cne [string]$before.start){
         throw "Srez changed a Windows policy: $($before | ConvertTo-Json -Compress) -> $($after | ConvertTo-Json -Compress)"
     }
 }
