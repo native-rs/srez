@@ -1,0 +1,38 @@
+name: Retry evidence for exact public Srez graphical installers
+on:
+  push:
+    branches: [qa/prove-srez-msi-wizard-bounded-wait]
+permissions:
+  contents: read
+jobs:
+  exact:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [fresh, upgrade-on, fresh-opt-in-wizard]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Parse new test code before downloading real installers
+        run: |
+          $tokens=$null; $errors=$null
+          $null=[Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/test-shortcut-lifecycle.ps1).Path,[ref]$tokens,[ref]$errors)
+          if ($errors) {throw ($errors | Out-String)}
+      - name: Open released wizard once and check unchanged real outcome
+        env:
+          SCENARIO: ${{ matrix.scenario }}
+        run: |
+          $file=Join-Path $env:RUNNER_TEMP 'SrezSetup-0.1.24-x64.exe'
+          Invoke-WebRequest 'https://github.com/native-rs/srez/releases/download/v0.1.24/SrezSetup-0.1.24-x64.exe' -OutFile $file -TimeoutSec 90
+          if ((Get-FileHash $file -Algorithm SHA256).Hash -ine 'ea71830324b5bc81da2acec8a5a22a28253b4b0d402d389ee2bbc172407524e6') {throw 'Wrong public installer'}
+          pwsh -NoLogo -NoProfile -STA -File ./scripts/test-shortcut-lifecycle.ps1 -Family exe -Scenario $env:SCENARIO -Candidate $file
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v5
+        if: failure()
+        with:
+          name: wizard-failure-${{ matrix.scenario }}
+          path: wizard-failure
+          if-no-files-found: ignore
