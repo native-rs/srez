@@ -2155,7 +2155,7 @@ impl App {
                 invalidate(self.overlay);
             }
             Action::Autorun => self.toggle_autorun(),
-            Action::NativeSnipping => self.toggle_native_snipping(),
+            Action::NativeSnipping => self.restore_owned_snipping_policy(),
             Action::SnippingShortcut => {
                 self.cancel_remap();
                 self.settings_status = self
@@ -2273,6 +2273,7 @@ impl App {
                 self.settings_focus = settings::next_focus(
                     self.settings_section,
                     self.clip_available,
+                    self.snipping_status == crate::snipping::Status::Blocked,
                     self.settings_focus,
                     down(VK_SHIFT),
                 );
@@ -2283,7 +2284,10 @@ impl App {
                 // A held activation key must not toggle the same action repeatedly.
                 if l & (1 << 30) == 0 {
                     let control = self.settings_focus.unwrap();
-                    if settings::focus_area(self.settings_section, self.clip_available, control)
+                    if settings::focus_area(
+                        self.settings_section, self.clip_available,
+                        self.snipping_status == crate::snipping::Status::Blocked, control
+                    )
                         .is_some()
                     {
                         self.activate_setting(control, Point::default());
@@ -2696,32 +2700,19 @@ impl App {
         hotkey::enable(self.hook_ok && self.config.take_snipping_shortcut);
     }
 
-    fn toggle_native_snipping(&mut self) {
-        use crate::snipping::{self, Effect, Status};
+    fn restore_owned_snipping_policy(&mut self) {
+        use crate::snipping::{self, Status};
         self.cancel_remap();
-        let restore = snipping::status() == Status::Blocked;
-        let result = if restore {
-            snipping::restore()
-        } else {
-            snipping::disable()
-        };
+        if snipping::status() != Status::Blocked {
+            self.snipping_status = snipping::status();
+            return;
+        }
+        let result = snipping::restore();
         self.snipping_status = snipping::status();
-        self.settings_status = match (restore, result) {
-            (_, Ok(Effect::External)) => {
-                "Действующая политика Windows управляет запуском «Ножниц».".into()
-            }
-            (true, Ok(_)) => "Запрет Среза снят. Назначение хоткея сохранено.".into(),
-            (false, Ok(Effect::Policy)) => {
-                "Запрет запуска включён для текущей учётной записи.".into()
-            }
-            (false, Ok(Effect::Shortcut)) => {
-                "Системный запрет доступен в поддерживаемых редакциях Windows при установке Среза."
-                    .into()
-            }
-            (false, Ok(Effect::Restricted)) => {
-                "Windows отказала в изменении политики запуска.".into()
-            }
-            (_, Err(error)) => format!("Не удалось изменить запрет запуска. {error}"),
+        self.settings_focus = None;
+        self.settings_status = match result {
+            Ok(_) => "Старый запрет Среза снят. Назначение хоткея сохранено.".into(),
+            Err(error) => format!("Не удалось снять старый запрет Среза. {error}"),
         };
         invalidate(self.settings);
     }

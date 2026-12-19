@@ -313,7 +313,7 @@ impl Setup {
                 updating: self.choices.updating,
                 desktop: self.choices.desktop,
                 startup: self.choices.startup,
-                disable_snipping: self.choices.disable_snipping,
+                take_snipping_shortcut: self.choices.take_snipping_shortcut,
             },
             Screen::Installing(_, since) => Page::Installing {
                 seconds: since.elapsed().as_secs_f64(),
@@ -367,8 +367,8 @@ impl Setup {
             }
             Action::Desktop => self.choices.desktop = !self.choices.desktop,
             Action::Start => self.choices.startup = !self.choices.startup,
-            Action::DisableSnipping => {
-                self.choices.disable_snipping = !self.choices.disable_snipping
+            Action::CaptureShortcut => {
+                self.choices.take_snipping_shortcut = !self.choices.take_snipping_shortcut
             }
             Action::Install => {
                 let choices = self.choices.clone();

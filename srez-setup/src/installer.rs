@@ -32,7 +32,7 @@ pub struct Choices {
     pub folder: PathBuf,
     pub desktop: bool,
     pub startup: bool,
-    pub disable_snipping: bool,
+    pub take_snipping_shortcut: bool,
     pub updating: bool,
 }
 impl Default for Choices {
@@ -44,7 +44,7 @@ impl Default for Choices {
             folder: local.join("Programs").join("Srez"),
             desktop: false,
             startup: false,
-            disable_snipping: false,
+            take_snipping_shortcut: false,
             updating: false,
         }
     }
@@ -263,43 +263,13 @@ pub fn install(choices: &Choices) -> Result<Option<String>, Failure> {
             let _ = fs::remove_dir_all(job);
             let mut note = (status == 3010)
                 .then(|| "Windows рекомендует перезапуск, чтобы завершить установку.".to_owned());
-            if choices.disable_snipping || !choices.updating {
-                let mode = if choices.disable_snipping {
-                    "--setup-snipping-off"
-                } else {
-                    "--setup-snipping-on"
-                };
-                let result = std::process::Command::new(app_path(&choices.folder))
-                    .arg(mode)
-                    .output();
-                let code = result
-                    .as_ref()
-                    .ok()
-                    .and_then(|process| process.status.code());
-                let preference = match (choices.disable_snipping, code) {
-                    (true, Some(0)) => {
-                        Some("Штатные «Ножницы» отключены. Win + Shift + S открывает Срез.")
-                    }
-                    (true, Some(2)) => Some(
-                        "Win + Shift + S открывает Срез. Штатные «Ножницы» доступны из «Пуска».",
-                    ),
-                    (_, Some(3)) => Some("Существующая политика Windows для «Ножниц» сохранена."),
-                    (_, Some(0 | 2)) => None,
-                    (_, Some(4)) => Some(
-                        "Срез не смог записать настройки. Текущее назначение хоткея сохранено.",
-                    ),
-                    (_, Some(5)) => Some(
-                        "Win + Shift + S назначен Срезу. Windows запретила системное отключение «Ножниц».",
-                    ),
-                    (_, Some(6)) => Some(
-                        "Win + Shift + S назначен Срезу. Системное правило «Ножниц» применить не удалось.",
-                    ),
-                    (_, Some(7)) => Some(
-                        "Windows не дала снять системное правило. Текущее назначение хоткея сохранено.",
-                    ),
-                    _ => Some("Срез установлен, но обработчик настроек «Ножниц» не запустился."),
-                };
-                if let Some(preference) = preference {
+            if choices.take_snipping_shortcut && !choices.updating {
+                let success = std::process::Command::new(app_path(&choices.folder))
+                    .arg("--setup-win-shift-s")
+                    .status()
+                    .is_ok_and(|status| status.success());
+                if !success {
+                    let preference = "Не удалось назначить Win + Shift + S. Открой настройки Среза.";
                     note = Some(match note {
                         None => preference.into(),
                         Some(previous) => format!("{previous} {preference}"),

@@ -121,7 +121,7 @@ impl Default for Config {
             .unwrap_or_default();
         Self {
             capture: Hotkey::CAPTURE,
-            take_snipping_shortcut: true,
+            take_snipping_shortcut: false,
             pin: Some(Hotkey {
                 mods: Hotkey::CTRL | Hotkey::SHIFT,
                 key: 0x78,
@@ -368,10 +368,13 @@ mod tests {
     }
 
     #[test]
-    fn legacy_settings_keep_the_capture_shortcut() {
-        let config: Config = serde_json::from_str("{}").unwrap();
-        assert!(config.take_snipping_shortcut);
-        assert_eq!(config.capture_binding(), Hotkey::CAPTURE);
+    fn fresh_profiles_leave_win_shift_s_to_windows_and_saved_choice_does_not_change() {
+        let fresh: Config = serde_json::from_str("{}").unwrap();
+        assert!(!fresh.take_snipping_shortcut);
+        assert_eq!(fresh.capture_binding(), Hotkey::FALLBACK);
+        let explicit: Config = serde_json::from_str(r#"{"take_snipping_shortcut":true}"#).unwrap();
+        assert!(explicit.take_snipping_shortcut);
+        assert_eq!(explicit.capture_binding(), Hotkey::CAPTURE);
     }
 
     #[test]
