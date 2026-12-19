@@ -36,6 +36,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const NATIVE_CAPTURE: u32 = WM_APP + 50;
+const WINDOWS_SNIPPING_START: u32 = WM_APP + 51;
 const START: u32 = WM_APP + 11;
 const SETTINGS: u32 = WM_APP + 12;
 const REMAP: u32 = WM_APP + 13;
@@ -845,7 +846,8 @@ impl App {
                         selected.mode = Mode::Shot;
                     }
                 }
-                START if hotkey::primary_enabled() => self.show_capture(),
+                WINDOWS_SNIPPING_START if hotkey::primary_enabled() => self.show_capture(),
+                START => self.show_capture(),
                 SETTINGS => self.show_settings(),
                 PIN_LAST => self.pin_last(),
                 EXIT => self.exit(),

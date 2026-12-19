@@ -1,5 +1,5 @@
 #![allow(unsafe_op_in_unsafe_fn)]
-use super::{Hotkey, REMAP, START};
+use super::{Hotkey, REMAP, WINDOWS_SNIPPING_START};
 use std::cell::Cell;
 use std::mem::{size_of, zeroed};
 use std::ptr::null_mut;
@@ -97,7 +97,7 @@ unsafe extern "system" fn handler(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         let target = HWND_TARGET.load(Ordering::Relaxed) as HWND;
         PostMessageW(
             target,
-            if learn { REMAP } else { START },
+            if learn { REMAP } else { WINDOWS_SNIPPING_START },
             ((mods as usize) << 8) | key as usize,
             0,
         );
