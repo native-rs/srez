@@ -228,8 +228,48 @@ jobs:
           path: selection-proof/*.json
           if-no-files-found: warn
 
+  shortcut-lifecycle:
+    needs: test-install
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [native, msi, exe]
+        scenario: [fresh, upgrade-on, upgrade-off]
+        include:
+          - {family: exe, scenario: fresh-opt-in-wizard}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: matrix.family == 'native'
+        with:
+          name: preview-setup
+          path: candidate
+      - uses: actions/download-artifact@v4
+        if: matrix.family != 'native'
+        with:
+          name: srez-windows
+          path: candidate
+      - name: Verify the installed shortcut preference and absence of policy writes
+        env:
+          FAMILY: ${{ matrix.family }}
+          SCENARIO: ${{ matrix.scenario }}
+        shell: pwsh
+        run: |
+          $v=(Get-Content release-version -Raw).Trim()
+          $file=switch($env:FAMILY){
+            'native' {"Srez-Preview-Setup-$v-x64.exe"}
+            'msi' {"Srez-$v-x64.msi"}
+            'exe' {"SrezSetup-$v-x64.exe"}
+          }
+          pwsh -NoLogo -NoProfile -STA -File ./scripts/test-shortcut-lifecycle.ps1 -Family $env:FAMILY -Scenario $env:SCENARIO -Candidate "candidate/$file"
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+
   publish:
-    needs: [build, test-install, installed-preview, selection-feedback]
+    needs: [build, test-install, installed-preview, selection-feedback, shortcut-lifecycle]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

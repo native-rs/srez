@@ -291,6 +291,7 @@ impl App {
         crate::settings::hit(
             self.settings_section,
             self.clip_available,
+            self.snipping_status == crate::snipping::Status::Blocked,
             p.x * crate::settings::WIDTH / area.w.max(1),
             p.y * crate::settings::HEIGHT / area.h.max(1),
         )
@@ -905,7 +906,6 @@ impl App {
             pin: self.pin_hotkey,
             listen: self.listen,
             hook_ok: self.hook_ok,
-            snipping_label: self.snipping_status.label(),
             snipping_blocked: self.snipping_status == crate::snipping::Status::Blocked,
             hover: self.settings_action(self.hover, area),
             status: &self.settings_status,
@@ -918,7 +918,10 @@ impl App {
         }
         let focus = self.settings_focus.filter(|_| unsafe { GetFocus() } == self.settings);
         if let Some(srez_ui::Area(x, y, w, h)) =
-            focus.and_then(|c| settings::focus_area(self.settings_section, self.clip_available, c))
+            focus.and_then(|c| settings::focus_area(
+                self.settings_section, self.clip_available,
+                self.snipping_status == crate::snipping::Status::Blocked, c
+            ))
         {
             // Native focus cue over the existing canvas, independent of hover.
             let px = |x| area.x + x * area.w / settings::WIDTH;

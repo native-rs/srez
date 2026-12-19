@@ -15,7 +15,6 @@ pub enum Effect {
     Policy,
     Shortcut,
     External,
-    Restricted,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,20 +22,7 @@ pub enum Status {
     Available,
     Blocked,
     Managed,
-    Unsupported,
     Unreadable,
-}
-
-impl Status {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Available => "Запрет запуска не задан",
-            Self::Blocked => "Запуск запрещён настройкой Среза",
-            Self::Managed => "Запуск контролирует политика Windows",
-            Self::Unsupported => "Системный запрет здесь недоступен",
-            Self::Unreadable => "Не удалось проверить политику Windows",
-        }
-    }
 }
 
 pub fn status() -> Status {
@@ -49,46 +35,12 @@ pub fn status() -> Status {
                 Status::Managed
             } else if own && user == Some(1) {
                 Status::Blocked
-            } else if supported_edition() && installed() {
-                Status::Available
             } else {
-                Status::Unsupported
+                Status::Available
             },
         )
     };
     read().unwrap_or(Status::Unreadable)
-}
-
-pub fn disable() -> io::Result<Effect> {
-    if !supported_edition() || !installed() {
-        return Ok(Effect::Shortcut);
-    }
-    let apply = || -> io::Result<Effect> {
-        let own = value(HKEY_CURRENT_USER, OWNER, MARKER)? == Some(1);
-        let user = value(HKEY_CURRENT_USER, POLICY, VALUE)?;
-        if value(HKEY_LOCAL_MACHINE, POLICY, VALUE)?.is_some()
-            || user.is_some_and(|policy| !own || policy != 1)
-        {
-            return Ok(Effect::External);
-        }
-        if user == Some(1) {
-            return Ok(Effect::Policy);
-        }
-        set(OWNER, MARKER, 1)?;
-        if let Err(error) = set(POLICY, VALUE, 1) {
-            let _ = delete(OWNER, MARKER);
-            return Err(error);
-        }
-        refresh();
-        Ok(Effect::Policy)
-    };
-    match apply() {
-        Err(err) if err.kind() == io::ErrorKind::PermissionDenied => Ok(Effect::Restricted),
-        Err(err) if matches!(err.raw_os_error(), Some(1630 | 1804 | 13 | 234)) => {
-            Ok(Effect::External)
-        }
-        result => result,
-    }
 }
 
 pub fn restore() -> io::Result<Effect> {
@@ -120,59 +72,24 @@ pub fn maintenance(argument: &str) -> Option<i32> {
     if argument == "--remove-snipping-policy" {
         return Some(if restore().is_ok() { 0 } else { 4 });
     }
-    let disable_native = match argument {
-        "--setup-snipping-off" => true,
-        "--setup-snipping-on" => false,
-        _ => return None,
-    };
+    if argument != "--setup-win-shift-s" {
+        return None;
+    }
+    // Called only for explicit fresh-install consent. Never add, set, or
+    // remove Windows policies here; the existing settings remain intact.
     let path = Config::path();
     let mut config = Config::load(&path);
-    let previous = config.take_snipping_shortcut;
-    config.take_snipping_shortcut = disable_native;
-    if std::fs::create_dir_all(path.parent().expect("settings path has a parent"))
+    config.take_snipping_shortcut = true;
+    Some(if std::fs::create_dir_all(path.parent().expect("settings path has a parent"))
         .and_then(|_| config.save(&path))
-        .is_err()
-    {
-        return Some(4);
-    }
-    let effect = if disable_native { disable() } else { restore() };
-    if !disable_native && effect.is_err() {
-        config.take_snipping_shortcut = previous;
-        let _ = config.save(&path);
-    }
-    Some(match effect {
-        Ok(Effect::Policy) => 0,
-        Ok(Effect::Shortcut) => 2,
-        Ok(Effect::External) => 3,
-        Ok(Effect::Restricted) => 5,
-        Err(error) => {
-            eprintln!("{error}");
-            if disable_native { 6 } else { 7 }
-        }
-    })
-}
-
-fn installed() -> bool {
-    installed_folder().is_some()
+        .is_ok()
+    { 0 } else { 4 })
 }
 
 pub fn installed_folder() -> Option<std::path::PathBuf> {
     string(HKEY_CURRENT_USER, "Software\\Srez\\Install", "Path")
         .map(std::path::PathBuf::from)
         .filter(|folder| folder.join("Srez.exe").is_file())
-}
-
-fn supported_edition() -> bool {
-    let Some(edition) = string(
-        HKEY_LOCAL_MACHINE,
-        "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion",
-        "EditionID",
-    ) else {
-        return false;
-    };
-    ["Professional", "Enterprise", "Education", "IoTEnterprise"]
-        .iter()
-        .any(|prefix| edition.starts_with(prefix))
 }
 
 fn string(root: HKEY, path: &str, name: &str) -> Option<String> {
@@ -214,40 +131,6 @@ fn value(root: HKEY, path: &str, name: &str) -> io::Result<Option<u32>> {
         ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(None),
         ERROR_SUCCESS => Ok(Some(data)),
         code => Err(io::Error::from_raw_os_error(code as i32)),
-    }
-}
-
-fn set(path: &str, name: &str, data: u32) -> io::Result<()> {
-    unsafe {
-        let mut key = null_mut();
-        let status = RegCreateKeyExW(
-            HKEY_CURRENT_USER,
-            wide(path).as_ptr(),
-            0,
-            null(),
-            0,
-            KEY_SET_VALUE,
-            null(),
-            &mut key,
-            null_mut(),
-        );
-        if status != ERROR_SUCCESS {
-            return Err(io::Error::from_raw_os_error(status as i32));
-        }
-        let status = RegSetValueExW(
-            key,
-            wide(name).as_ptr(),
-            0,
-            REG_DWORD,
-            (&raw const data).cast(),
-            4,
-        );
-        RegCloseKey(key);
-        if status == ERROR_SUCCESS {
-            Ok(())
-        } else {
-            Err(io::Error::from_raw_os_error(status as i32))
-        }
     }
 }
 
