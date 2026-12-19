@@ -109,10 +109,15 @@ function Install-Actual($package,[string]$ver,[bool]$optIn=$false) {
             }
             [SrezShortcutCheck]::Click($dialog,422,363,518,404)
             Wait-Until { (Test-Path $exe) -and (Get-Item $exe).VersionInfo.ProductVersion -eq $ver } 'GUI install did not place the requested binary'
-            # Package may be installed before completion callback saves a newly opted-in choice.
-            Start-Sleep -Milliseconds 600
-            [void]$wizard.CloseMainWindow()
-            Wait-Until { $wizard.HasExited } 'GUI installer did not close'
+            if($optIn){
+                # The MSI may finish before the GUI's completion callback records consent.
+                Wait-Until { (Test-Path $conf) -and (Choice) -eq $true } 'Graphical wizard did not record explicit consent'
+            }
+            Wait-Until {
+                $wizard.Refresh()
+                if(!$wizard.HasExited){[void]$wizard.CloseMainWindow()}
+                $wizard.HasExited
+            } 'GUI installer did not reach a closable completion state'
         } finally { if(!$wizard.HasExited){$wizard.Kill();$wizard.WaitForExit()} }
     }
     else{Exec msiexec ("/i " + [char]34 + $package + [char]34 + " /qn /norestart INSTALLFOLDER=" + [char]34 + $dir + [char]34 + " ADDLOCAL=Core SREZAUTORUN=0")}
