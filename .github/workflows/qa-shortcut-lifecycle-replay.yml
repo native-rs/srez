@@ -1,0 +1,48 @@
+name: Replay exact Srez 0.1.23 setup packages
+on:
+  push:
+    branches: [qa/srez-v023-install-shortcut-replay]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  installed:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {family: native, scenario: upgrade-on, artifact: preview-setup}
+          - {family: msi, scenario: upgrade-off, artifact: srez-windows}
+          - {family: exe, scenario: fresh-opt-in-wizard, artifact: srez-windows}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm immutable artifact run and source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $head=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/50464981014" --jq .head_sha
+          if($head -ne 'c240751d17063cc8abd9906f6fe91fae95fd59b9'){throw 'Not the initial Srez consent candidate'}
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: 50464981014
+      - name: Normal install, saved preference, and recovery
+        env:
+          FAMILY: ${{ matrix.family }}
+          SCENARIO: ${{ matrix.scenario }}
+        shell: pwsh
+        run: |
+          $v=(Get-Content 'release-version' -Raw).Trim()
+          $file=switch($env:FAMILY){
+            'native' {"Srez-Preview-Setup-$v-x64.exe"}
+            'msi' {"Srez-$v-x64.msi"}
+            'exe' {"SrezSetup-$v-x64.exe"}
+          }
+          pwsh -NoLogo -NoProfile -STA -File ./scripts/test-shortcut-lifecycle.ps1 -Family $env:FAMILY -Scenario $env:SCENARIO -Candidate "candidate/$file"
+          if($LASTEXITCODE){exit $LASTEXITCODE}
