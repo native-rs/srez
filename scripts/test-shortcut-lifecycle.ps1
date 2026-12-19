@@ -68,6 +68,56 @@ function Wait-Until([scriptblock]$test,[string]$why) {
     }
     throw $why
 }
+function Save-WizardFailure($Wizard,[string]$Version,[string]$Cause) {
+    $out=(New-Item -ItemType Directory -Force wizard-failure).FullName
+    try {
+        $Wizard.Refresh()
+        [ordered]@{
+            expected_version=$Version; reason=$Cause; scenario=$Scenario;
+            installer_pid=$Wizard.Id; installer_exited=$Wizard.HasExited;
+            installer_caption=if(!$Wizard.HasExited){$Wizard.MainWindowTitle}else{''};
+            foreground_window=[SrezShortcutCheck]::GetForegroundWindow().ToInt64();
+            observed_version=if(Test-Path -LiteralPath $exe){(Get-Item -LiteralPath $exe).VersionInfo.ProductVersion}else{''};
+            msi_processes=@(Get-Process msiexec -ErrorAction SilentlyContinue | Select-Object Id,CPU,StartTime)
+        } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'state.json') -Encoding utf8NoBOM
+        foreach($job in @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter "SrezSetup-$($Wizard.Id)-*" -Directory -ErrorAction SilentlyContinue)) {
+            $log=Join-Path $job.FullName 'installation.log'
+            if(Test-Path -LiteralPath $log -PathType Leaf){
+                try { 
+                    # Copy only this hosted wizard's actual Windows Installer log.
+                    $i=[IO.File]::Open($log,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite)
+                    try {
+                        $o=[IO.File]::Create((Join-Path $out ($job.Name+'.log')))
+                        try { $i.CopyTo($o) } finally { $o.Dispose() }
+                    } finally { $i.Dispose() }
+                } catch { Write-Warning "Could not read the wizard's active MSI log: $_" }
+            }
+        }
+        Add-Type -AssemblyName System.Drawing
+        $screen=[Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $bmp=[Drawing.Bitmap]::new($screen.Width,$screen.Height)
+        $canvas=[Drawing.Graphics]::FromImage($bmp)
+        try {
+            $canvas.CopyFromScreen($screen.Left,$screen.Top,0,0,$screen.Size)
+            $bmp.Save((Join-Path $out 'window.png'),[Drawing.Imaging.ImageFormat]::Png)
+        } finally { $canvas.Dispose(); $bmp.Dispose() }
+    } catch { Write-Warning "Could not collect complete installer diagnostics: $_" }
+}
+function Wait-InstalledFromWizard($Wizard,[string]$Version) {
+    $watch=[Diagnostics.Stopwatch]::StartNew()
+    do {
+        $Wizard.Refresh()
+        if ((Test-Path -LiteralPath $exe -PathType Leaf) -and (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ceq $Version) {
+            Write-Host "Verified expected $Version executable after $($watch.ElapsedMilliseconds) ms in MSI wizard"
+            return
+        }
+        if ($Wizard.HasExited) { throw "Graphical wizard exited ($($Wizard.ExitCode)) before exact $Version appeared" }
+        [Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 100
+    } while ($watch.ElapsedMilliseconds -lt 60000)
+    throw "Graphical wizard did not place the requested $Version executable within 60 seconds"
+}
+
 function Key($seq) {
     [Windows.Forms.SendKeys]::SendWait($seq)
     Start-Sleep -Milliseconds 120
@@ -108,7 +158,7 @@ function Install-Actual($package,[string]$ver,[bool]$optIn=$false) {
                 Start-Sleep -Milliseconds 150
             }
             [SrezShortcutCheck]::Click($dialog,422,363,518,404)
-            Wait-Until { (Test-Path $exe) -and (Get-Item $exe).VersionInfo.ProductVersion -eq $ver } 'GUI install did not place the requested binary'
+            Wait-InstalledFromWizard $wizard $ver
             if($optIn){
                 # The MSI may finish before the GUI's completion callback records consent.
                 Wait-Until { (Test-Path $conf) -and (Choice) -eq $true } 'Graphical wizard did not record explicit consent'
@@ -118,6 +168,9 @@ function Install-Actual($package,[string]$ver,[bool]$optIn=$false) {
                 if(!$wizard.HasExited){[void]$wizard.CloseMainWindow()}
                 $wizard.HasExited
             } 'GUI installer did not reach a closable completion state'
+        } catch {
+            Save-WizardFailure $wizard $ver $_.Exception.Message
+            throw
         } finally { if(!$wizard.HasExited){$wizard.Kill();$wizard.WaitForExit()} }
     }
     else{Exec msiexec ("/i " + [char]34 + $package + [char]34 + " /qn /norestart INSTALLFOLDER=" + [char]34 + $dir + [char]34 + " ADDLOCAL=Core SREZAUTORUN=0")}
