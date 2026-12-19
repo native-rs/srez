@@ -1,0 +1,53 @@
+name: Verify public srez 0.1.25 release identity and installed package receipts
+on:
+  push:
+    branches: [qa/public-srez-0.1.25-release-identity]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Require this exact main production workflow to complete
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for n in {1..100}; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/50475131724" > /tmp/exact-release-run.json
+            jq -e --arg sha 'b6fb602cacbde2383fc8c0fc394dd5584d774f02' --argjson repo '1491166455' --argjson run '50475131724' \
+              '.id == $run and .repository.id == $repo and .head_branch == "main" and .head_sha == $sha and .event == "push"' /tmp/exact-release-run.json > /dev/null
+            if jq -e '.status == "completed" and .conclusion == "success"' /tmp/exact-release-run.json >/dev/null; then exit 0; fi
+            sleep 12
+          done
+          echo "Exact normal publication has not succeeded"; exit 1
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50475131724
+          name: evidence-srez-msi-binding-upgrade-current
+          path: receipts/msi
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50475131724
+          name: evidence-srez-native-binding-upgrade-current
+          path: receipts/native-setup
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50475131724
+          name: evidence-srez-exe-lifecycle-upgrade-on
+          path: receipts/msi-wrapper
+      - name: Download official public assets anonymously and compare installed Windows receipts
+        run: python3 qa/verify-public-binding-release.py
+      - uses: actions/upload-artifact@v5
+        with:
+          name: public-binding-evidence-0.1.25
+          path: published-binding-receipt/
+          if-no-files-found: error
