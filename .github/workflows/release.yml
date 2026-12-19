@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  NATIVE_SETUP_REV: 2854a4a754d070db15866ab7317e60e39a7a9147
+  NATIVE_SETUP_REV: e35bcb816ac96abe8dcdbe488a73974c11974236
 
 concurrency:
   group: srez-release-${{ github.ref }}
@@ -141,8 +141,95 @@ jobs:
           path: preview/Srez-Preview-Setup-*-x64.exe
           if-no-files-found: error
 
+
+  installed-preview:
+    needs: test-install
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-setup
+          path: candidate
+      - name: Обновить опубликованный Срез через установщик Hub; открыть реальные настройки с клавиатуры
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $v=(Get-Content release-version -Raw).Trim()
+          $dir=Join-Path $env:LOCALAPPDATA 'Programs\native\Srez Preview'
+          $key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\native.Srez.Preview_is1'
+          if ((Test-Path $dir) -or (Test-Path $key)) { throw 'Expected a clean runner profile' }
+          function Setup([string]$path) {
+            $p=Start-Process $path -ArgumentList '/silent' -PassThru
+            try { $null=$p.Handle; if (!$p.WaitForExit(90000)) { throw 'Installer timed out' }; return $p.ExitCode } finally { $p.Dispose() }
+          }
+          function Snap {
+            $values=(Get-ItemProperty $key).PSObject.Properties | Where-Object { $_.Name -notin 'PSPath','PSParentPath','PSChildName','PSDrive','PSProvider' } | Sort-Object Name | ForEach-Object { $_.Name+'='+($_.Value | ConvertTo-Json -Compress) }
+            $files=Get-ChildItem -LiteralPath $dir -Recurse -File -Force | Sort-Object FullName | ForEach-Object { $_.FullName.Substring($dir.Length)+'='+(Get-FileHash -LiteralPath $_.FullName).Hash }
+            return (($values+$files) -join [Environment]::NewLine)
+          }
+          $old="$env:RUNNER_TEMP/Srez-Preview-Setup-0.1.21-x64.exe"
+          Invoke-WebRequest 'https://github.com/native-rs/srez/releases/download/v0.1.21/Srez-Preview-Setup-0.1.21-x64.exe' -OutFile $old
+          if ((Get-FileHash $old).Hash -ne '5ba3af32b540b6b1cecaab449359213497532a37d3a4248b3800608adb271867') {throw 'Historical fixture digest mismatch'}
+          $new=(Resolve-Path "candidate/Srez-Preview-Setup-$v-x64.exe").Path
+          if ((Setup $old) -ne 0 -or (Get-ItemProperty $key).DisplayVersion -ne '0.1.21') {throw 'Cannot stage published 0.1.21'}
+          'do not remove' | Set-Content "$dir/fixture-user.txt"
+          $snap=Snap
+          $lock=[IO.File]::Open("$dir/Uninstall.exe",'Open','Read','Read')
+          try { $exitCode=Setup $new } finally { $lock.Dispose() }
+          if ($exitCode -eq 0 -or (Snap) -cne $snap) { throw 'A locked installer changed the previous installation' }
+          if ((Setup $new) -ne 0 -or (Get-ItemProperty $key).DisplayVersion -ne $v -or (Get-Item "$dir/Srez.exe").VersionInfo.ProductVersion -ne $v) { throw 'The same exact EXE did not upgrade to the requested version' }
+          if (!(Test-Path "$dir/fixture-user.txt")) { throw 'User file lost' }
+          powershell.exe -STA -NoProfile -File scripts/test-settings-keyboard.ps1 -Binary "$dir/Srez.exe" -Output "$pwd/settings-proof"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Setup "$dir/Uninstall.exe") -ne 0 -or (Test-Path $key) -or (Test-Path "$dir/Srez.exe") -or !(Test-Path "$dir/fixture-user.txt")) { throw 'Removal affected the wrong files' }
+          Write-Host "Published 0.1.21 -> $v; locked refusal and same-EXE retry passed. Tested EXE SHA256: $((Get-FileHash $new).Hash)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installed-settings-windows
+          path: settings-proof
+          if-no-files-found: warn
+
+  selection-feedback:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: srez-windows
+          path: candidate
+      - name: Открыть захват внешней командой; измерить видимую реакцию при перетаскивании
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $version=(Get-Content release-version -Raw).Trim()
+          $old="$env:RUNNER_TEMP/Srez-0.1.21-x64.msi"
+          Invoke-WebRequest 'https://github.com/native-rs/srez/releases/download/v0.1.21/Srez-0.1.21-x64.msi' -OutFile $old
+          if ((Get-FileHash $old).Hash -ne 'b4fcffa09a5f348d89b6855d0025360a0701df5d3afd724b4d3b365a215bdd13') {throw 'Historical MSI digest mismatch'}
+          $new=(Resolve-Path "candidate/Srez-$version-x64.msi").Path
+          New-Item selection-proof -ItemType Directory | Out-Null
+          foreach ($trial in @('baseline-1','candidate-1','candidate-2','baseline-2')) {
+            $package=if ($trial -like 'baseline*') {$old} else {$new}
+            powershell.exe -STA -NoProfile -File scripts/test-desktop.ps1 -Package $package -SelectionReport "$pwd/selection-proof/$trial.json"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selection-edge-feedback-windows
+          path: selection-proof/*.json
+          if-no-files-found: warn
+
   publish:
-    needs: [build, test-install]
+    needs: [build, test-install, installed-preview, selection-feedback]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
