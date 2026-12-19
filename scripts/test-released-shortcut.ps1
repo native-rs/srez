@@ -122,9 +122,7 @@ try {
 if($native){Exec "$dir/Uninstall.exe" '/silent'}
 elseif($wrapper){
     $owned=@(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemPropertyValue $_.PSPath 'DisplayName' -ErrorAction SilentlyContinue) -eq 'Srez' })
-    if($owned.Count -ne 1 -or $owned[0].PSChildName -notmatch '^\{[0-9A-Fa-f-]{36}\}
-if(((State) | ConvertTo-Json -Compress) -cne ($before | ConvertTo-Json -Compress) -or (Test-Path $exe)){throw 'Uninstall changed policy or left the executable'}
-){throw 'Cannot identify own Srez MSI in isolated profile'}
+    if($owned.Count -ne 1 -or $owned[0].PSChildName -notmatch '^\{[0-9A-Fa-f-]{36}\}\z'){throw 'Cannot identify own Srez MSI in isolated profile'}
     Exec msiexec ("/x " + $owned[0].PSChildName + " /qn /norestart")
 }
 else{Exec msiexec ("/x " + [char]34 + $file + [char]34 + " /qn /norestart")}
