@@ -1,0 +1,24 @@
+name: Published Srez 0.1.22 standalone keyboard fallback
+on:
+  push:
+    branches: [qa/srez-v022-standalone-shortcut]
+permissions:
+  contents: read
+jobs:
+  installed:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [native, msi]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test released default preference and the real alternate capture key
+        env:
+          FAMILY: ${{ matrix.lane }}
+        run: |
+          pwsh -NoLogo -NoProfile -STA -File scripts/test-released-shortcut.ps1 -Family $env:FAMILY
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
