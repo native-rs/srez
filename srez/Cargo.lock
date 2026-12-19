@@ -198,7 +198,7 @@ dependencies = [
 [[package]]
 name = "native-contracts"
 version = "0.1.0"
-source = "git+https://github.com/native-rs/bridge?rev=9e259f8dda250699f5ff937f9549b802e9d83e2e#9e259f8dda250699f5ff937f9549b802e9d83e2e"
+source = "git+https://github.com/native-rs/sdk?rev=20a032efec294e3efb025d9d46b6d5470c52b8b6#20a032efec294e3efb025d9d46b6d5470c52b8b6"
 dependencies = [
  "serde",
  "serde_json",
@@ -208,7 +208,7 @@ dependencies = [
 [[package]]
 name = "native-contracts"
 version = "0.1.0"
-source = "git+https://github.com/native-rs/sdk?rev=20a032efec294e3efb025d9d46b6d5470c52b8b6#20a032efec294e3efb025d9d46b6d5470c52b8b6"
+source = "git+https://github.com/native-rs/bridge?rev=9e259f8dda250699f5ff937f9549b802e9d83e2e#9e259f8dda250699f5ff937f9549b802e9d83e2e"
 dependencies = [
  "serde",
  "serde_json",
