@@ -906,6 +906,7 @@ impl App {
             pin: self.pin_hotkey,
             listen: self.listen,
             hook_ok: self.hook_ok,
+            integration_enabled: self.integration_enabled,
             snipping_blocked: self.snipping_status == crate::snipping::Status::Blocked,
             hover: self.settings_action(self.hover, area),
             status: &self.settings_status,

@@ -89,6 +89,8 @@ mkdir "$work/msi-verify"
 msiextract -C "$work/msi-verify" "$msi" >/dev/null
 python3 - "$work/msi-verify" "$stable" "$preview" "$msi" "$wrapper" <<'PY'
 import hashlib
+import json
+import os
 import pathlib
 import sys
 
@@ -104,4 +106,20 @@ if msi.read_bytes() not in wrapper.read_bytes():
     raise SystemExit("Standalone EXE does not embed the verified Stable MSI")
 print("Stable payload sha256:", hashlib.sha256(stable_bytes).hexdigest())
 print("Preview payload sha256:", hashlib.sha256(preview_bytes).hexdigest())
+def spec(package, binary):
+    return {"asset_name": package.name, "asset_bytes": package.stat().st_size,
+            "asset_sha256": hashlib.sha256(package.read_bytes()).hexdigest(),
+            "installed_exe": "Srez.exe", "installed_exe_bytes": len(binary),
+            "installed_exe_sha256": hashlib.sha256(binary).hexdigest()}
+directory = pathlib.Path("binding-build")
+directory.mkdir(exist_ok=True)
+data = {"source_commit": os.getenv("GITHUB_SHA"), "component": "native.srez",
+        "bridge_rev": "9e259f8dda250699f5ff937f9549b802e9d83e2e",
+        "sdk_rev": "20a032efec294e3efb025d9d46b6d5470c52b8b6",
+        "tag": "v" + pathlib.Path("release-version").read_text().strip(),
+        "msi_product_code": pathlib.Path("srez-setup/payload/product-code.txt").read_text().strip(),
+        "packages": {"msi": spec(msi, stable_bytes), "exe": spec(wrapper, stable_bytes),
+                     "native": {"installed_exe": "Srez.exe", "installed_exe_bytes": len(preview_bytes),
+                                "installed_exe_sha256": hashlib.sha256(preview_bytes).hexdigest()}}}
+(directory / "srez-build.json").write_text(json.dumps(data, sort_keys=True) + chr(10), encoding="utf-8")
 PY
