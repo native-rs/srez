@@ -1,0 +1,63 @@
+name: Real Hub menu (Srez, exact installed native family)
+on:
+  push:
+    branches: [qa/real-hub-link-srez-20261219]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  installed:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Trust only the native package from exact reviewed provider CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $art=gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts/17302842428" | ConvertFrom-Json
+          if ($LASTEXITCODE -or $art.workflow_run.id -ne 50470196269 -or $art.workflow_run.head_sha -ne '41d97051e8b8cc85c9cffb9eb5da90d273ca4cf8' -or $art.digest -ne 'sha256:d05914494b53c1ef51aad4c933317f267295b06c8f1963c22304cee1cba20b6c') { throw 'Unexpected provider identity' }
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 50470196269
+          name: preview-setup
+          path: dist/packages/
+      - uses: actions/checkout@v6
+        with:
+          repository: native-rs/hub
+          ref: 54534528224f831426adca97e8062f5011e21a44
+          path: exact-hub
+          persist-credentials: false
+      - name: Compile the reviewed Hub candidate and package its ordinary installer
+        id: hub
+        working-directory: exact-hub
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((git rev-parse HEAD).Trim() -cne '54534528224f831426adca97e8062f5011e21a44') { throw 'Unexpected Hub source' }
+          $rc=Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\rc.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          Push-Location assets
+          & $rc.FullName /nologo /fo mark.res mark.rc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
+          cargo build --release --locked --features qa-runtime-binding
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "inner=$((Get-FileHash target/release/Hub.exe -Algorithm SHA256).Hash)" >> $env:GITHUB_OUTPUT
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
+          & $iscc setup.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!(Test-Path dist/Hub-Setup-0.6.10-x64.exe)) {throw 'Expected normal Hub installer output'}
+      - name: Operate the real Hub card menu, prove effect with independent input
+        env:
+          HUB_INNER: ${{ steps.hub.outputs.inner }}
+        run: |
+          pwsh -NoLogo -NoProfile -STA -File ./visual-tests/verify-hub-link-srez.ps1 -HubSetupFile exact-hub/dist/Hub-Setup-0.6.10-x64.exe -ExpectedHubInner $env:HUB_INNER -Candidate dist/packages/Srez-Preview-Setup-0.1.23-x64.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: real-hub-srez-ui-evidence
+          path: candidate-hub-srez-evidence
