@@ -1,0 +1,20 @@
+name: Resolve lockfile against pinned Bridge provider
+on:
+  push:
+    branches: [qa/srez-bridge-lock-resolution]
+permissions:
+  contents: read
+jobs:
+  resolver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: |
+          git show 'cbb6e745a1de0ae179a2c9bd4d3f73f6bdc5d91d:srez/Cargo.lock' > 'srez/Cargo.lock'
+          cargo metadata --format-version 1 --manifest-path 'srez/Cargo.toml' >/dev/null
+          cargo metadata --locked --format-version 1 --manifest-path 'srez/Cargo.toml' >/dev/null
+          git diff -- 'srez/Cargo.lock'
