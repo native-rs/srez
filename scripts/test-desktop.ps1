@@ -426,9 +426,15 @@ New-Item -ItemType Directory $root | Out-Null
 $local = $env:LOCALAPPDATA
 $app = $null
 try {
+    # Resolve mixed separators before passing a filename to the native msiexec argument parser.
+    $Package = (Get-Item -LiteralPath $Package -ErrorAction Stop).FullName
     $msiArguments = "/a `"$Package`" /qn TARGETDIR=`"$root`" /l*v `"$root\extract.log`""
     $extract = Start-Process msiexec.exe -ArgumentList $msiArguments -Wait -PassThru
-    if ($extract.ExitCode -notin 0, 3010) { throw "Extracting MSI failed: $($extract.ExitCode)" }
+    if ($extract.ExitCode -notin 0, 3010) {
+        Write-Host "MSI: $Package; size=$((Get-Item -LiteralPath $Package).Length)"
+        if (Test-Path "$root\extract.log") { Get-Content "$root\extract.log" -Tail 35 | Write-Host }
+        throw "Extracting MSI failed: $($extract.ExitCode)"
+    }
     $binary = Get-ChildItem $root -Recurse -Filter 'Srez.exe' | Select-Object -First 1
     if (!$binary) { throw 'Srez.exe is missing from package.' }
     if ($Setup) { Test-SetupWindow }
