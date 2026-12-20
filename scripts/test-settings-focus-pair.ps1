@@ -10,9 +10,18 @@ if ((Get-FileHash $baseline).Hash -ne '22c6bd08f4126dc5ebfb48a1509062ca7e8a325c3
 $dir=Join-Path $env:LOCALAPPDATA 'Programs\native\Srez Preview'
 $exe=Join-Path $dir 'Srez.exe'
 if (Test-Path $dir) {throw 'Expected fresh test account'}
-$theme='HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
-$null=New-Item $theme -Force
-$previous=Get-ItemPropertyValue $theme 'AppsUseLightTheme' -ErrorAction SilentlyContinue
+$themePath='Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+$valueName='AppsUseLightTheme'
+$hkcu=[Microsoft.Win32.Registry]::CurrentUser
+$readOptions=[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
+$key=$hkcu.OpenSubKey($themePath,$true)
+$hadKey=$null -ne $key
+$hadValue=$hadKey -and ($key.GetValueNames() -contains $valueName)
+if ($hadValue) {
+  $oldKind=$key.GetValueKind($valueName)
+  $oldData=$key.GetValue($valueName,$null,$readOptions)
+}
+
 function Setup([string]$path) {
   $p=Start-Process $path -ArgumentList '/silent' -PassThru
   try { $null=$p.Handle; if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0) {throw "Setup failed: $path ($($p.ExitCode))"} } finally {$p.Dispose()}
@@ -36,7 +45,9 @@ function Measure([string]$file,$geometry,[int]$left,[int]$expected) {
 $report=[ordered]@{}; $n=if($Scheme -eq 'light'){61}else{200}
 try {
   $val=if($Scheme -eq 'light'){1}else{0}
-  $null=New-ItemProperty $theme 'AppsUseLightTheme' -PropertyType DWord -Value $val -Force
+  if (!$hadKey) {$key=$hkcu.CreateSubKey($themePath)}
+  $key.SetValue($valueName,$val,[Microsoft.Win32.RegistryValueKind]::DWord)
+  if ($key.GetValue($valueName) -ne $val) {throw 'Failed to select requested app theme'}
   foreach ($kind in 'baseline','candidate') {
     $setup=if($kind -eq 'baseline'){$baseline}else{$Candidate}
     Setup $setup
@@ -65,6 +76,12 @@ try {
     if(Test-Path $exe){throw 'App removal did not finish'}
   }
 } finally {
-  if($null -eq $previous){Remove-ItemProperty $theme 'AppsUseLightTheme' -ErrorAction SilentlyContinue}
-  else {Set-ItemProperty $theme 'AppsUseLightTheme' $previous}
+  if ($null -ne $key) {
+    try {
+      if ($hadValue) {$key.SetValue($valueName,$oldData,$oldKind)}
+      else {$key.DeleteValue($valueName,$false)}
+      $removeCreatedKey=(!$hadKey -and $key.ValueCount -eq 0 -and $key.SubKeyCount -eq 0)
+    } finally {$key.Dispose()}
+    if ($removeCreatedKey) {$hkcu.DeleteSubKey($themePath,$false)}
+  }
 }
