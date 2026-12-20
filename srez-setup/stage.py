@@ -55,7 +55,6 @@ with zipfile.ZipFile(payload / "Srez-Sources.zip", "w", zipfile.ZIP_DEFLATED, 7,
         (app, ["Cargo.toml", "Cargo.lock", "build.rs", "README.txt"]),
         (setup, ["Cargo.toml", "Cargo.lock", "build.rs", "srez.wxs", "Shortcut.idt", "_ForceCodepage.idt", "make-msi.sh", "stage.py"]),
         (root / "srez-ui", ["Cargo.toml"]),
-        (root / "vendor/native-contracts", ["Cargo.toml", "SOURCE"]),
     ]:
         paths = [project / file for file in files]
         paths += [file for directory in ("src", "assets") for file in sorted((project / directory).rglob("*")) if file.is_file()]

@@ -189,6 +189,7 @@ dependencies = [
 [[package]]
 name = "native-contracts"
 version = "0.1.0"
+source = "git+https://github.com/native-rs/sdk?rev=0ba94c5078e3131b650c033aa9d762d8e1e13471#0ba94c5078e3131b650c033aa9d762d8e1e13471"
 dependencies = [
  "serde",
  "serde_json",
@@ -218,7 +219,7 @@ dependencies = [
 [[package]]
 name = "native-ui"
 version = "1.0.0"
-source = "git+https://github.com/native-rs/sdk?rev=f84832bb0876d1e959e2ed7a1997ceb18994df27#f84832bb0876d1e959e2ed7a1997ceb18994df27"
+source = "git+https://github.com/native-rs/sdk?rev=0ba94c5078e3131b650c033aa9d762d8e1e13471#0ba94c5078e3131b650c033aa9d762d8e1e13471"
 dependencies = [
  "serde_json",
 ]
@@ -226,7 +227,7 @@ dependencies = [
 [[package]]
 name = "native-window-chrome"
 version = "0.1.0"
-source = "git+https://github.com/native-rs/sdk?rev=f84832bb0876d1e959e2ed7a1997ceb18994df27#f84832bb0876d1e959e2ed7a1997ceb18994df27"
+source = "git+https://github.com/native-rs/sdk?rev=0ba94c5078e3131b650c033aa9d762d8e1e13471#0ba94c5078e3131b650c033aa9d762d8e1e13471"
 dependencies = [
  "windows-sys 0.61.2",
 ]
@@ -336,7 +337,7 @@ name = "srez"
 version = "0.1.25"
 dependencies = [
  "native-bridge",
- "native-contracts 0.1.0",
+ "native-contracts 0.1.0 (git+https://github.com/native-rs/sdk?rev=0ba94c5078e3131b650c033aa9d762d8e1e13471)",
  "native-contracts 0.1.0 (git+https://github.com/native-rs/sdk?rev=20a032efec294e3efb025d9d46b6d5470c52b8b6)",
  "native-ui",
  "native-window-chrome",
