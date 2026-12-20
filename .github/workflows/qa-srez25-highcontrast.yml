@@ -15,11 +15,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          run-id: 50631918194
-          artifact-ids: 17368870987
+          run-id: 50632799589
+          artifact-ids: 17369176255
           github-token: ${{ github.token }}
           path: candidate
-      - name: Compare ordinary public 0.1.25 native setup with exact approved candidate
+      - name: Compare public 0.1.25 native setup with staged 0.1.26 install
         shell: pwsh
         run: |
           $setups=@(Get-ChildItem candidate -Recurse -Filter 'Srez-Preview-Setup-*-x64.exe')
