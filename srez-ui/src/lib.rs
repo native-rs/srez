@@ -199,6 +199,12 @@ impl Canvas {
             );
         }
     }
+    /// Outline only: leave the row contents and selected/hover fill intact.
+    pub fn outline(&mut self, area: Area, radius: f32, width: f32, color: Rgb) {
+        let path = Self::shape(area, radius);
+        self.image.stroke_path(&path, &paint(color), &Stroke { width, ..Stroke::default() }, self.matrix, None);
+    }
+
     pub fn line(&mut self, points: &[(f32, f32)], color: Rgb, width: f32) {
         let mut path = PathBuilder::new();
         let (x, y) = points[0];

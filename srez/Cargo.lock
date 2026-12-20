@@ -334,7 +334,7 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
 name = "srez"
-version = "0.1.25"
+version = "0.1.26"
 dependencies = [
  "native-bridge",
  "native-contracts 0.1.0 (git+https://github.com/native-rs/sdk?rev=0ba94c5078e3131b650c033aa9d762d8e1e13471)",

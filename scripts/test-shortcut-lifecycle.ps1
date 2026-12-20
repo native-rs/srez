@@ -136,12 +136,12 @@ $form.ShowInTaskbar=$false
 $app=$null
 try {
     if($upgrade){
-        $asset=if ($native) {'Srez-Preview-Setup-0.1.24-x64.exe'} elseif($wrapper) {'SrezSetup-0.1.24-x64.exe'} else {'Srez-0.1.24-x64.msi'}
-        $hash=if ($native) {'8a5ef1cf576241d120d77398c3921f9d3380ebe02bdf7fbbd137ed3d568e410a'} elseif($wrapper) {'ea71830324b5bc81da2acec8a5a22a28253b4b0d402d389ee2bbc172407524e6'} else {'58fa0a3bc01dbf6543b4fc5dce037552441e8e30b91ee78a52e67502bbccfc07'}
+        $asset=if ($native) {'Srez-Preview-Setup-0.1.25-x64.exe'} elseif($wrapper) {'SrezSetup-0.1.25-x64.exe'} else {'Srez-0.1.25-x64.msi'}
+        $hash=if ($native) {'22c6bd08f4126dc5ebfb48a1509062ca7e8a325c345c0640dd0ac59f24b4f672'} elseif($wrapper) {'803c8c181f8e02de2efaa926ab334f90fe090b473faddda530b160d49e3ce48a'} else {'38c6dc7be1f3d4de1e5e9de4185d1ba7a4c5a8ff4321fa25014fa9c765521fb4'}
         $old=Join-Path $env:RUNNER_TEMP $asset
-        Invoke-WebRequest "https://github.com/native-rs/srez/releases/download/v0.1.24/$asset" -OutFile $old
+        Invoke-WebRequest "https://github.com/native-rs/srez/releases/download/v0.1.25/$asset" -OutFile $old
         if((Get-FileHash $old -Algorithm SHA256).Hash -ine $hash){throw 'Wrong public predecessor bytes'}
-        Install-Actual $old '0.1.24'
+        Install-Actual $old '0.1.25'
         Settings
         $expected=($Scenario -eq 'upgrade-on')
         Ensure-Choice $expected
@@ -162,7 +162,7 @@ try {
         } finally {$lock.Dispose()}
         if((Get-FileHash $exe -Algorithm SHA256).Hash -ne $beforeExe -or (Get-FileHash $conf -Algorithm SHA256).Hash -ne $configHash){throw 'Rejected upgrade changed the old app or consent settings'}
         Check-Policy $before
-        Write-Host 'PASS locked native .24 did not modify old app, consent or Windows policies'
+        Write-Host 'PASS locked native .25 did not modify old app, consent or Windows policies'
     }
     Install-Actual $new $version ($Scenario -eq 'fresh-opt-in-wizard')
     & "$PSScriptRoot/verify-binding-payload.ps1" -Family $Family -Package $new -Exe $exe -Scenario "lifecycle-$Scenario"

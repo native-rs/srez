@@ -913,18 +913,19 @@ impl App {
             update: &self.update.label(),
             version: env!("CARGO_PKG_VERSION"),
         };
-        if let Some(frame) = settings::render(&view, area.w.max(1) as u32, area.h.max(1) as u32) {
+        let focus = self.settings_focus.filter(|_| unsafe { GetFocus() } == self.settings)
+            .and_then(|c| settings::focus_area(self.settings_section, self.clip_available,
+                self.snipping_status == crate::snipping::Status::Blocked, c));
+        // Keep Windows' system cue if high contrast is on or unavailable.
+        let (design_focus, system_focus) = match focus {
+            Some(_) if SETTINGS_DESIGN_FOCUS.with(|value| value.get()) => (focus, None),
+            _ => (None, focus),
+        };
+        if let Some(frame) = settings::render_focused(&view, area.w.max(1) as u32, area.h.max(1) as u32, design_focus) {
             let frame = ui::frame_from_rgba(frame);
             blit(dc, &frame, area);
         }
-        let focus = self.settings_focus.filter(|_| unsafe { GetFocus() } == self.settings);
-        if let Some(srez_ui::Area(x, y, w, h)) =
-            focus.and_then(|c| settings::focus_area(
-                self.settings_section, self.clip_available,
-                self.snipping_status == crate::snipping::Status::Blocked, c
-            ))
-        {
-            // Native focus cue over the existing canvas, independent of hover.
+        if let Some(srez_ui::Area(x, y, w, h)) = system_focus {
             let px = |x| area.x + x * area.w / settings::WIDTH;
             let py = |y| area.y + y * area.h / settings::HEIGHT;
             let focus = RECT {

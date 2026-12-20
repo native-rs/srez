@@ -129,13 +129,13 @@ function Install-Package([string]$Package) {
 try {
     $upgrading=$Scenario -eq 'upgrade-current'
     if ($upgrading) {
-        $asset=if ($native) {'Srez-Preview-Setup-0.1.24-x64.exe'} else {'Srez-0.1.24-x64.msi'}
-        $hash=if ($native) {'8a5ef1cf576241d120d77398c3921f9d3380ebe02bdf7fbbd137ed3d568e410a'} else {'58fa0a3bc01dbf6543b4fc5dce037552441e8e30b91ee78a52e67502bbccfc07'}
+        $asset=if ($native) {'Srez-Preview-Setup-0.1.25-x64.exe'} else {'Srez-0.1.25-x64.msi'}
+        $hash=if ($native) {'22c6bd08f4126dc5ebfb48a1509062ca7e8a325c345c0640dd0ac59f24b4f672'} else {'38c6dc7be1f3d4de1e5e9de4185d1ba7a4c5a8ff4321fa25014fa9c765521fb4'}
         $old=Join-Path $env:RUNNER_TEMP $asset
-        Invoke-WebRequest "https://github.com/native-rs/srez/releases/download/v0.1.24/$asset" -OutFile $old -TimeoutSec 90
-        if ((Get-FileHash $old -Algorithm SHA256).Hash -ine $hash) {throw 'Wrong public 0.1.24 setup'}
+        Invoke-WebRequest "https://github.com/native-rs/srez/releases/download/v0.1.25/$asset" -OutFile $old -TimeoutSec 90
+        if ((Get-FileHash $old -Algorithm SHA256).Hash -ine $hash) {throw 'Wrong public 0.1.25 setup'}
         Install-Package $old
-        if ((Get-Item $exe).VersionInfo.ProductVersion -ne '0.1.24') {throw 'Expected an actual 0.1.24 installation'}
+        if ((Get-Item $exe).VersionInfo.ProductVersion -ne '0.1.25') {throw 'Expected an actual 0.1.25 installation'}
         Settings
         Ensure-Choice $true
         Quit-Srez
