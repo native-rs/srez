@@ -28,7 +28,7 @@ function Setup([string]$path) {
 }
 # Measure two full, uninterrupted scanlines across the middle of the chosen button's
 # top edge, excluding text, semitransparent corners, borders and the mouse pointer.
-function Measure([string]$file,$geometry,[int]$left,[int]$expected) {
+function Get-FocusRows([string]$file,$geometry,[int]$left,[int]$expected) {
   $bmp=[Drawing.Bitmap]::new($file)
   try {
     $scaleX=$geometry.width/608.0; $scaleY=$geometry.height/440.0
@@ -55,9 +55,9 @@ try {
     powershell.exe -STA -NoProfile -File scripts/test-settings-keyboard.ps1 -Binary $exe -Output $sub -CompareFocus
     if($LASTEXITCODE){throw "Settings keyboard test failed for $kind"}
     $geom=Get-Content (Join-Path $sub 'geometry.json') -Raw | ConvertFrom-Json
-    $f30=@(Measure (Join-Path $sub 'srez-settings-video-focus-30-raw.png') $geom 422 $n)
-    $f60=@(Measure (Join-Path $sub 'srez-settings-video-focus-60-raw.png') $geom 504 $n)
-    $clicked=@(Measure (Join-Path $sub 'srez-settings-video-pointer-30-raw.png') $geom 422 $n)
+    $f30=@(Get-FocusRows (Join-Path $sub 'srez-settings-video-focus-30-raw.png') $geom 422 $n)
+    $f60=@(Get-FocusRows (Join-Path $sub 'srez-settings-video-focus-60-raw.png') $geom 504 $n)
+    $clicked=@(Get-FocusRows (Join-Path $sub 'srez-settings-video-pointer-30-raw.png') $geom 422 $n)
     $report[$kind]=[ordered]@{geometry=$geom;scheme=$Scheme;setupSha=(Get-FileHash $setup).Hash;focused30=$f30;focused60=$f60;pointer30=$clicked}
     $report | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $Output 'compare.json')
     # A fractional DPI may put one edge on a partial row. The rounded stroke must
@@ -72,8 +72,12 @@ try {
       }
     } elseif($f30.Count -gt 0 -or $f60.Count -gt 0) {throw 'Control release unexpectedly has the new focus cue'}
     if ($clicked.Count -gt 0) {throw 'Pointer activation retained keyboard cue'}
-    Setup (Join-Path $dir 'Uninstall.exe')
-    if(Test-Path $exe){throw 'App removal did not finish'}
+    $uninstaller=Join-Path $dir 'Uninstall.exe'
+    Setup $uninstaller
+    # native-setup retires its own in-use uninstaller after the child exits.
+    $wait=[Diagnostics.Stopwatch]::StartNew()
+    while ((Test-Path -LiteralPath $uninstaller) -and $wait.ElapsedMilliseconds -lt 15000) {Start-Sleep -Milliseconds 100}
+    if((Test-Path -LiteralPath $uninstaller) -or (Test-Path -LiteralPath $exe)){throw 'App removal did not finish'}
   }
 } finally {
   if ($null -ne $key) {
