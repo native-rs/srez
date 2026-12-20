@@ -10,17 +10,18 @@ public static class ContrastFixture {
     public sealed class State { public uint Flags; public string Scheme; }
     [DllImport("user32.dll", EntryPoint="SystemParametersInfoW", SetLastError=true)]
     static extern bool SPI(uint action, uint size, ref HC hc, uint notify);
-    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr h);
     public static State Get() {
         var c=new HC {Size=(uint)Marshal.SizeOf(typeof(HC))};
         if(!SPI(0x42,c.Size,ref c,0)) throw new System.ComponentModel.Win32Exception();
-        try {return new State {Flags=c.Flags, Scheme=c.Scheme==IntPtr.Zero?null:Marshal.PtrToStringUni(c.Scheme)};}
-        finally {if (c.Scheme!=IntPtr.Zero) LocalFree(c.Scheme);}
+        // Read a copy without assuming ownership of the Windows buffer.
+        // This isolated verifier exits immediately after the pair.
+        return new State {Flags=c.Flags, Scheme=c.Scheme==IntPtr.Zero?null:Marshal.PtrToStringUni(c.Scheme)};
     }
     public static void Set(uint flags,string scheme) {
-        var c=new HC {Size=(uint)Marshal.SizeOf(typeof(HC)),Flags=flags,Scheme=scheme==null?IntPtr.Zero:Marshal.StringToHGlobalUni(scheme)};
+        var owned=scheme==null?IntPtr.Zero:Marshal.StringToHGlobalUni(scheme);
+        var c=new HC {Size=(uint)Marshal.SizeOf(typeof(HC)),Flags=flags,Scheme=owned};
         try {if (!SPI(0x43,c.Size,ref c,2)) throw new System.ComponentModel.Win32Exception();}
-        finally {if (c.Scheme!=IntPtr.Zero) Marshal.FreeHGlobal(c.Scheme);}
+        finally {if (owned!=IntPtr.Zero) Marshal.FreeHGlobal(owned);}
     }
 }
 '@
@@ -36,9 +37,12 @@ function Invoke-FixtureSetup([string]$file) {
     try { $null=$p.Handle; if (!$p.WaitForExit(90000) -or $p.ExitCode -ne 0) {throw "Setup failed ($file, $($p.ExitCode))"} }
     finally {$p.Dispose()}
 }
+Write-Host "Reading original high-contrast flags"
 $before=[ContrastFixture]::Get()
+Write-Host "Preserving initial flags: $($before.Flags)"
 try {
     if (($before.Flags -band 1) -eq 0) {[ContrastFixture]::Set(($before.Flags -bor 1),$before.Scheme)}
+    Write-Host 'Temporary high-contrast mode selected'
     Start-Sleep -Seconds 2
     if (([ContrastFixture]::Get().Flags -band 1) -ne 1) {throw 'OS did not enter high contrast'}
     $signatures=@{};$proof=[ordered]@{}
