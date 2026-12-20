@@ -15,8 +15,8 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          run-id: 50633442672
-          artifact-ids: 17369028260
+          run-id: 50634553636
+          artifact-ids: 17369816381
           github-token: ${{ github.token }}
           path: candidate
       - name: Compare public 0.1.25 native setup with staged 0.1.26 install
