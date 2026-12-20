@@ -94,7 +94,8 @@ try {
   if ([SrezSettingsProbe]::Region($h) -ne 0) { throw 'Settings unexpectedly uses a custom window region' }
   [int]$corner = -1
   $hr = [SrezSettingsProbe]::DwmCorner($h,33,[ref]$corner,4)
-  if ($hr -eq 0 -and $corner -ne 2) { throw "Expected ROUND=2 on this default profile; got $corner" }
+  if (![Windows.Forms.SystemInformation]::HighContrast) {throw 'Expected high-contrast mode, checked inside actual Settings interaction'}
+  if ($hr -ne 0 -or $corner -ne 0) {throw "Expected system default high-contrast corner 0; got $corner, HRESULT $hr"}
   if ($hr -ne 0 -and $hr -ne -2147024809) { throw "DWM corner query failed: $hr" }
   $p0 = New-Object SrezSettingsProbe+Point
   $r = New-Object SrezSettingsProbe+Rect
