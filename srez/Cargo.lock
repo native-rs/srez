@@ -189,16 +189,6 @@ dependencies = [
 [[package]]
 name = "native-contracts"
 version = "0.1.0"
-source = "git+https://github.com/native-rs/sdk?rev=0ba94c5078e3131b650c033aa9d762d8e1e13471#0ba94c5078e3131b650c033aa9d762d8e1e13471"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "native-contracts"
-version = "0.1.0"
 source = "git+https://github.com/native-rs/sdk?rev=20a032efec294e3efb025d9d46b6d5470c52b8b6#20a032efec294e3efb025d9d46b6d5470c52b8b6"
 dependencies = [
  "serde",
@@ -217,9 +207,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-contracts"
+version = "0.1.0"
+source = "git+https://github.com/native-rs/sdk?rev=a8fdbf43fd90306c808fd80a883fa5bf70633e84#a8fdbf43fd90306c808fd80a883fa5bf70633e84"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "native-ui"
 version = "1.0.0"
-source = "git+https://github.com/native-rs/sdk?rev=0ba94c5078e3131b650c033aa9d762d8e1e13471#0ba94c5078e3131b650c033aa9d762d8e1e13471"
+source = "git+https://github.com/native-rs/sdk?rev=a8fdbf43fd90306c808fd80a883fa5bf70633e84#a8fdbf43fd90306c808fd80a883fa5bf70633e84"
 dependencies = [
  "serde_json",
 ]
@@ -227,7 +227,7 @@ dependencies = [
 [[package]]
 name = "native-window-chrome"
 version = "0.1.0"
-source = "git+https://github.com/native-rs/sdk?rev=0ba94c5078e3131b650c033aa9d762d8e1e13471#0ba94c5078e3131b650c033aa9d762d8e1e13471"
+source = "git+https://github.com/native-rs/sdk?rev=a8fdbf43fd90306c808fd80a883fa5bf70633e84#a8fdbf43fd90306c808fd80a883fa5bf70633e84"
 dependencies = [
  "windows-sys 0.61.2",
 ]
@@ -337,8 +337,8 @@ name = "srez"
 version = "0.1.26"
 dependencies = [
  "native-bridge",
- "native-contracts 0.1.0 (git+https://github.com/native-rs/sdk?rev=0ba94c5078e3131b650c033aa9d762d8e1e13471)",
  "native-contracts 0.1.0 (git+https://github.com/native-rs/sdk?rev=20a032efec294e3efb025d9d46b6d5470c52b8b6)",
+ "native-contracts 0.1.0 (git+https://github.com/native-rs/sdk?rev=a8fdbf43fd90306c808fd80a883fa5bf70633e84)",
  "native-ui",
  "native-window-chrome",
  "png",

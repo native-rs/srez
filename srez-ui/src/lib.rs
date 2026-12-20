@@ -26,35 +26,8 @@ pub enum Weight {
 
 pub const REGULAR_FONT: &[u8] = include_bytes!("../assets/fonts/Inter-400Regular.ttf");
 pub const BOLD_FONT: &[u8] = include_bytes!("../assets/fonts/Inter-700Bold.ttf");
-
-#[cfg(windows)]
-fn system_font(weight: Weight) -> Option<FontRef<'static>> {
-    use ab_glyph::VariableFont;
-    static VARIABLE: OnceLock<Option<Vec<u8>>> = OnceLock::new();
-    static REGULAR: OnceLock<Option<Vec<u8>>> = OnceLock::new();
-    static SEMIBOLD: OnceLock<Option<Vec<u8>>> = OnceLock::new();
-    let load = |name: &str| {
-        let root = std::path::PathBuf::from(std::env::var_os("SystemRoot")?);
-        std::fs::read(root.join("Fonts").join(name)).ok()
-    };
-    if let Some(data) = VARIABLE.get_or_init(|| load("SegUIVar.ttf")) {
-        if let Ok(mut font) = FontRef::try_from_slice(data) {
-            let value = match weight {
-                Weight::Regular => 400.,
-                Weight::Medium => 500.,
-                Weight::Demi => 600.,
-            };
-            font.set_variation(b"wght", value);
-            font.set_variation(b"opsz", 14.);
-            return Some(font);
-        }
-    }
-    let bytes = match weight {
-        Weight::Demi => SEMIBOLD.get_or_init(|| load("seguisb.ttf")),
-        _ => REGULAR.get_or_init(|| load("segoeui.ttf")),
-    };
-    FontRef::try_from_slice(bytes.as_deref()?).ok()
-}
+const MEDIUM_FONT: &[u8] = include_bytes!("../assets/fonts/Inter-500Medium.ttf");
+const SEMIBOLD_FONT: &[u8] = include_bytes!("../assets/fonts/Inter-600SemiBold.ttf");
 
 fn font(weight: Weight) -> &'static FontRef<'static> {
     static REGULAR: OnceLock<FontRef<'static>> = OnceLock::new();
@@ -62,16 +35,10 @@ fn font(weight: Weight) -> &'static FontRef<'static> {
     static BOLD: OnceLock<FontRef<'static>> = OnceLock::new();
     let (slot, bytes) = match weight {
         Weight::Regular => (&REGULAR, REGULAR_FONT),
-        Weight::Medium => (&MEDIUM, REGULAR_FONT),
-        Weight::Demi => (&BOLD, BOLD_FONT),
+        Weight::Medium => (&MEDIUM, MEDIUM_FONT),
+        Weight::Demi => (&BOLD, SEMIBOLD_FONT),
     };
-    slot.get_or_init(|| {
-        #[cfg(windows)]
-        if let Some(face) = system_font(weight) {
-            return face;
-        }
-        FontRef::try_from_slice(bytes).expect("bundled Inter font")
-    })
+    slot.get_or_init(|| FontRef::try_from_slice(bytes).expect("bundled Inter font"))
 }
 
 // ab_glyph scales the ascent-to-descent span. Design sizes describe the em square.
