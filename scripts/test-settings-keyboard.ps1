@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory=$true)][string]$Binary,[Parameter(Mandatory=$true)][string]$Output)
+﻿param([Parameter(Mandatory=$true)][string]$Binary,[Parameter(Mandatory=$true)][string]$Output,[switch]$CompareFocus)
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable fixture only' }
 Add-Type -AssemblyName System.Drawing,System.Windows.Forms
@@ -9,6 +9,8 @@ public static class SrezSettingsProbe {
   [StructLayout(LayoutKind.Sequential)] public struct Point { public int X,Y; }
   [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left,Top,Right,Bottom; }
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h,ref Point p);
@@ -115,6 +117,25 @@ try {
   Key '{ENTER}'
   Wait-Until { Fps-Is 30 } 'Shift+Tab + Enter did not return to 30 FPS'
   Capture-Window 'srez-settings-video-focus-30-raw.png'
+  if ($CompareFocus) {
+    $rect = New-Object SrezSettingsProbe+Rect
+    if (![SrezSettingsProbe]::GetWindowRect($h,[ref]$rect)) { throw 'No settings rectangle' }
+    [ordered]@{ clientX=$p0.X-$rect.Left+6; clientY=$p0.Y-$rect.Top+6;
+      width=$r.Right; height=$r.Bottom; dpi=[SrezSettingsProbe]::GetDpiForWindow($h);
+      installedSha=(Get-FileHash -LiteralPath $Binary).Hash } |
+        ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $Output 'geometry.json')
+    # Click the option that is already selected. Its only persistent visual change should
+    # be dismissing keyboard focus. Park the pointer on an inactive part of the window.
+    [Windows.Forms.Cursor]::Position=[Drawing.Point]::new(
+      $p0.X+[int]($r.Right*461/608),$p0.Y+[int]($r.Bottom*188/440))
+    [SrezSettingsProbe]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+    [SrezSettingsProbe]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+    [Windows.Forms.Cursor]::Position=[Drawing.Point]::new(
+      $p0.X+[int]($r.Right*355/608),$p0.Y+[int]($r.Bottom*60/440))
+    Start-Sleep -Milliseconds 350
+    if (!(Fps-Is 30) -or [SrezSettingsProbe]::GetForegroundWindow() -ne $h) { throw 'Mouse activation changed selection or foreground' }
+    Capture-Window 'srez-settings-video-pointer-30-raw.png'
+  }
   Key '{ESC}'
   Wait-Until { !$p.HasExited -and ![SrezSettingsProbe]::IsWindowVisible($h) } 'Escape did not close Settings while leaving the app alive'
   Write-Host 'PASS: Tab→Video, Space→60 FPS, Shift+Tab+Enter→30 FPS, Escape hid settings and Srez stayed running.'

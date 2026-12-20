@@ -25,6 +25,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Validate the one-shot 0.1.26 hold (offline)
+        run: |
+          bash -n scripts/publish-release.sh
+          python3 scripts/test_srez026_stage.py
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends msitools wixl nasm
       - run: ./scripts/build-release.sh
       - uses: actions/upload-artifact@v4
@@ -207,6 +211,33 @@ jobs:
           path: settings-proof
           if-no-files-found: warn
 
+  settings-focus:
+    name: Settings focus / ${{ matrix.scheme }}
+    needs: test-install
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        scheme: [light, dark]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-setup
+          path: candidate
+      - name: Compare release and candidate via installed Settings, on the same desktop
+        shell: pwsh
+        run: ./scripts/test-settings-focus-pair.ps1 -Scheme '${{ matrix.scheme }}' -Output "$pwd/focus-proof" -Candidate (Get-ChildItem candidate/Srez-Preview-Setup-*-x64.exe).FullName
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: settings-focus-${{ matrix.scheme }}
+          path: focus-proof/
+          if-no-files-found: warn
+
   selection-feedback:
     needs: build
     runs-on: windows-2025
@@ -296,6 +327,13 @@ jobs:
           path: binding-evidence/
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v4
+        if: failure() && matrix.family == 'exe'
+        with:
+          name: wizard-failure-${{ matrix.scenario }}
+          path: wizard-failure
+          if-no-files-found: ignore
+
   installed-binding:
     needs: test-install
     runs-on: windows-2025
@@ -347,7 +385,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [build, test-install, installed-preview, selection-feedback, shortcut-lifecycle, installed-binding]
+    needs: [build, test-install, installed-preview, settings-focus, selection-feedback, shortcut-lifecycle, installed-binding]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -369,3 +407,11 @@ jobs:
           PREVIEW_ARTIFACT_DIGEST: ${{ needs.test-install.outputs.preview_digest }}
         shell: bash
         run: bash scripts/publish-release.sh
+      - name: Save version-specific immutable stage receipt (no installer in receipt)
+        if: hashFiles('srez-0.1.26-held.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: srez-0.1.26-held-receipt
+          path: srez-0.1.26-held.json
+          if-no-files-found: error
+          retention-days: 30

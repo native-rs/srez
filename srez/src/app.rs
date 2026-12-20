@@ -54,7 +54,20 @@ const NOTICE_MS: u32 = 4500;
 const SCROLL_SETTLE_MS: u32 = 350;
 const SCROLL_SAMPLE_MS: u32 = 160;
 
-thread_local! { static STATE:RefCell<Option<App>>=const {RefCell::new(None)}; }
+thread_local! {
+    static STATE: RefCell<Option<App>> = const { RefCell::new(None) };
+    // This UI thread has one Settings HWND. Unknown/high contrast stays on the
+    // system focus cue. Consume the same contrast query already made for DWM,
+    // instead of doing another accessibility query on every paint.
+    static SETTINGS_DESIGN_FOCUS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+unsafe fn refresh_settings_chrome(hwnd: HWND) {
+    let report = unsafe { native_window_chrome::apply_path_window_chrome(hwnd) };
+    SETTINGS_DESIGN_FOCUS.with(|value| {
+        value.set(report.is_ok_and(|r| r.contrast == native_window_chrome::Contrast::Standard));
+    });
+}
 
 struct Selection {
     desk: Rect,
@@ -811,7 +824,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                 return 0;
             }
         } else {
-            let _ = native_window_chrome::apply_path_window_chrome(hwnd);
+            refresh_settings_chrome(hwnd);
             invalidate(hwnd);
         }
     }
@@ -1205,7 +1218,7 @@ impl App {
         self.hover = Point::new(-1, -1);
         self.settings_focus = None;
         unsafe {
-            let _ = native_window_chrome::apply_path_window_chrome(self.settings);
+            refresh_settings_chrome(self.settings);
         }
         place(self.settings, r, false);
         foreground(self.settings);

@@ -68,6 +68,48 @@ function Wait-Until([scriptblock]$test,[string]$why) {
     }
     throw $why
 }
+function Save-WizardFailure($Wizard,[string]$Version,[string]$Cause) {
+    $out=(New-Item -ItemType Directory -Force wizard-failure).FullName
+    try {
+        $Wizard.Refresh()
+        [ordered]@{
+            expected_version=$Version; reason=$Cause; scenario=$Scenario;
+            installer_pid=$Wizard.Id; installer_exited=$Wizard.HasExited;
+            installer_caption=if(!$Wizard.HasExited){$Wizard.MainWindowTitle}else{''};
+            foreground_window=[SrezShortcutCheck]::GetForegroundWindow().ToInt64();
+            observed_version=if(Test-Path -LiteralPath $exe){(Get-Item -LiteralPath $exe).VersionInfo.ProductVersion}else{''};
+            msi_processes=@(Get-Process msiexec -ErrorAction SilentlyContinue | Select-Object Id,CPU,StartTime)
+        } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'state.json') -Encoding utf8NoBOM
+        foreach($job in @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter "SrezSetup-$($Wizard.Id)-*" -Directory -ErrorAction SilentlyContinue)) {
+            $log=Join-Path $job.FullName 'installation.log'
+            if(Test-Path -LiteralPath $log -PathType Leaf){
+                try { 
+                    # Copy only this hosted wizard's actual Windows Installer log.
+                    $i=[IO.File]::Open($log,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::ReadWrite)
+                    try {
+                        $o=[IO.File]::Create((Join-Path $out ($job.Name+'.log')))
+                        try { $i.CopyTo($o) } finally { $o.Dispose() }
+                    } finally { $i.Dispose() }
+                } catch { Write-Warning "Could not read the wizard's active MSI log: $_" }
+            }
+        }
+    } catch { Write-Warning "Could not collect complete installer diagnostics: $_" }
+}
+function Wait-InstalledFromWizard($Wizard,[string]$Version) {
+    $watch=[Diagnostics.Stopwatch]::StartNew()
+    do {
+        $Wizard.Refresh()
+        if ((Test-Path -LiteralPath $exe -PathType Leaf) -and (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ceq $Version) {
+            Write-Host "Verified expected $Version executable after $($watch.ElapsedMilliseconds) ms in MSI wizard"
+            return
+        }
+        if ($Wizard.HasExited) { throw "Graphical wizard exited ($($Wizard.ExitCode)) before exact $Version appeared" }
+        [Windows.Forms.Application]::DoEvents()
+        Start-Sleep -Milliseconds 100
+    } while ($watch.ElapsedMilliseconds -lt 60000)
+    throw "Graphical wizard did not place the requested $Version executable within 60 seconds"
+}
+
 function Key($seq) {
     [Windows.Forms.SendKeys]::SendWait($seq)
     Start-Sleep -Milliseconds 120
@@ -108,7 +150,7 @@ function Install-Actual($package,[string]$ver,[bool]$optIn=$false) {
                 Start-Sleep -Milliseconds 150
             }
             [SrezShortcutCheck]::Click($dialog,422,363,518,404)
-            Wait-Until { (Test-Path $exe) -and (Get-Item $exe).VersionInfo.ProductVersion -eq $ver } 'GUI install did not place the requested binary'
+            Wait-InstalledFromWizard $wizard $ver
             if($optIn){
                 # The MSI may finish before the GUI's completion callback records consent.
                 Wait-Until { (Test-Path $conf) -and (Choice) -eq $true } 'Graphical wizard did not record explicit consent'
@@ -118,6 +160,9 @@ function Install-Actual($package,[string]$ver,[bool]$optIn=$false) {
                 if(!$wizard.HasExited){[void]$wizard.CloseMainWindow()}
                 $wizard.HasExited
             } 'GUI installer did not reach a closable completion state'
+        } catch {
+            Save-WizardFailure $wizard $ver $_.Exception.Message
+            throw
         } finally { if(!$wizard.HasExited){$wizard.Kill();$wizard.WaitForExit()} }
     }
     else{Exec msiexec ("/i " + [char]34 + $package + [char]34 + " /qn /norestart INSTALLFOLDER=" + [char]34 + $dir + [char]34 + " ADDLOCAL=Core SREZAUTORUN=0")}
@@ -136,12 +181,12 @@ $form.ShowInTaskbar=$false
 $app=$null
 try {
     if($upgrade){
-        $asset=if ($native) {'Srez-Preview-Setup-0.1.24-x64.exe'} elseif($wrapper) {'SrezSetup-0.1.24-x64.exe'} else {'Srez-0.1.24-x64.msi'}
-        $hash=if ($native) {'8a5ef1cf576241d120d77398c3921f9d3380ebe02bdf7fbbd137ed3d568e410a'} elseif($wrapper) {'ea71830324b5bc81da2acec8a5a22a28253b4b0d402d389ee2bbc172407524e6'} else {'58fa0a3bc01dbf6543b4fc5dce037552441e8e30b91ee78a52e67502bbccfc07'}
+        $asset=if ($native) {'Srez-Preview-Setup-0.1.25-x64.exe'} elseif($wrapper) {'SrezSetup-0.1.25-x64.exe'} else {'Srez-0.1.25-x64.msi'}
+        $hash=if ($native) {'22c6bd08f4126dc5ebfb48a1509062ca7e8a325c345c0640dd0ac59f24b4f672'} elseif($wrapper) {'803c8c181f8e02de2efaa926ab334f90fe090b473faddda530b160d49e3ce48a'} else {'38c6dc7be1f3d4de1e5e9de4185d1ba7a4c5a8ff4321fa25014fa9c765521fb4'}
         $old=Join-Path $env:RUNNER_TEMP $asset
-        Invoke-WebRequest "https://github.com/native-rs/srez/releases/download/v0.1.24/$asset" -OutFile $old
+        Invoke-WebRequest "https://github.com/native-rs/srez/releases/download/v0.1.25/$asset" -OutFile $old
         if((Get-FileHash $old -Algorithm SHA256).Hash -ine $hash){throw 'Wrong public predecessor bytes'}
-        Install-Actual $old '0.1.24'
+        Install-Actual $old '0.1.25'
         Settings
         $expected=($Scenario -eq 'upgrade-on')
         Ensure-Choice $expected
@@ -162,7 +207,7 @@ try {
         } finally {$lock.Dispose()}
         if((Get-FileHash $exe -Algorithm SHA256).Hash -ne $beforeExe -or (Get-FileHash $conf -Algorithm SHA256).Hash -ne $configHash){throw 'Rejected upgrade changed the old app or consent settings'}
         Check-Policy $before
-        Write-Host 'PASS locked native .24 did not modify old app, consent or Windows policies'
+        Write-Host 'PASS locked native .25 did not modify old app, consent or Windows policies'
     }
     Install-Actual $new $version ($Scenario -eq 'fresh-opt-in-wizard')
     & "$PSScriptRoot/verify-binding-payload.ps1" -Family $Family -Package $new -Exe $exe -Scenario "lifecycle-$Scenario"
