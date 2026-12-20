@@ -1,0 +1,33 @@
+name: Installed Srez high-contrast-only focus comparison
+on:
+  push:
+    branches: [qa/srez25-contrast-installed-20261220]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 50631918194
+          artifact-ids: 17368870987
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Compare ordinary public 0.1.25 native setup with exact approved candidate
+        shell: pwsh
+        run: |
+          $setups=@(Get-ChildItem candidate -Recurse -Filter 'Srez-Preview-Setup-*-x64.exe')
+          if($setups.Count -ne 1){throw 'Expected exactly one candidate from exact run'}
+          ./scripts/test-settings-hc-pair.ps1 -Candidate $setups[0].FullName -Output "$pwd/hc-proof"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: srez-system-high-contrast
+          path: hc-proof/
+          if-no-files-found: warn
