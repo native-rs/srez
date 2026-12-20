@@ -1,0 +1,38 @@
+name: Dispatch the held Srez 0.1.26 once
+on:
+  push:
+    branches: [ops/srez-026-dispatch-490083387]
+    paths: [.github/workflows/dispatch-held-srez-026-once.yml]
+permissions: {}
+jobs:
+  dispatch:
+    if: github.repository == 'native-rs/srez' && github.ref == 'refs/heads/ops/srez-026-dispatch-490083387' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      actions: write
+    concurrency:
+      group: srez-026-dispatch-490083387-once
+      cancel-in-progress: false
+    steps:
+      - name: Dispatch the existing exact guarded main workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=native-rs/srez
+          id=461421093
+          commit=a5179f58e7db8d1131dad91f0d8b491f97d3d26c
+          endpoint="repos/$repo/actions/workflows/$id"
+          test "$(gh api "$endpoint" --jq .state)" = active
+          test "$(gh api "$endpoint" --jq .path)" = .github/workflows/promote-held-srez-026.yml
+          test "$(gh api "$endpoint/runs?event=workflow_dispatch&per_page=1" --jq .total_count)" = 0
+          main="$(curl --fail --silent --show-error --max-time 12 "https://api.github.com/repos/$repo/git/ref/heads/main" | jq -er .object.sha)"
+          tag="$(curl --fail --silent --show-error --max-time 12 "https://api.github.com/repos/$repo/git/ref/tags/v0.1.26" | jq -er .object.sha)"
+          latest="$(curl --fail --silent --show-error --max-time 12 "https://api.github.com/repos/$repo/releases/latest" | jq -er '.id | tostring')"
+          test "$main" = "$commit" && test "$tag" = "$commit" && test "$latest" = 488984907
+          gh api --method POST "$endpoint/dispatches" --input - <<'JSON'
+          {"ref":"main","inputs":{"source_run":"50635189465","draft_id":"490083387","commit":"a5179f58e7db8d1131dad91f0d8b491f97d3d26c","receipt_sha256":"844d56a3485deaca08971c97fc1080f8b2706da8fa879656271e4a064002fce7"}}
+          JSON
+          echo "Submitted the sole exact workflow_dispatch. The existing main guard owns the result."
