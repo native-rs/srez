@@ -178,10 +178,9 @@ dependencies = [
 [[package]]
 name = "native-bridge"
 version = "0.1.0"
-source = "git+https://github.com/native-rs/bridge?rev=a3b51fff15a205f4c16efbad63357c4352b0196f#a3b51fff15a205f4c16efbad63357c4352b0196f"
+source = "git+https://github.com/native-rs/bridge?rev=9e259f8dda250699f5ff937f9549b802e9d83e2e#9e259f8dda250699f5ff937f9549b802e9d83e2e"
 dependencies = [
- "native-contracts 0.1.0 (git+https://github.com/native-rs/bridge?rev=a3b51fff15a205f4c16efbad63357c4352b0196f)",
- "native-window-chrome 0.1.0 (git+https://github.com/native-rs/sdk?rev=c4f2f3a00281db3d3b2c9724faeaada6d8b7f43a)",
+ "native-contracts 0.1.0 (git+https://github.com/native-rs/bridge?rev=9e259f8dda250699f5ff937f9549b802e9d83e2e)",
  "serde_json",
  "thiserror",
  "windows-sys 0.59.0",
@@ -200,7 +199,17 @@ dependencies = [
 [[package]]
 name = "native-contracts"
 version = "0.1.0"
-source = "git+https://github.com/native-rs/bridge?rev=a3b51fff15a205f4c16efbad63357c4352b0196f#a3b51fff15a205f4c16efbad63357c4352b0196f"
+source = "git+https://github.com/native-rs/sdk?rev=20a032efec294e3efb025d9d46b6d5470c52b8b6#20a032efec294e3efb025d9d46b6d5470c52b8b6"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "native-contracts"
+version = "0.1.0"
+source = "git+https://github.com/native-rs/bridge?rev=9e259f8dda250699f5ff937f9549b802e9d83e2e#9e259f8dda250699f5ff937f9549b802e9d83e2e"
 dependencies = [
  "serde",
  "serde_json",
@@ -219,14 +228,6 @@ dependencies = [
 name = "native-window-chrome"
 version = "0.1.0"
 source = "git+https://github.com/native-rs/sdk?rev=0ba94c5078e3131b650c033aa9d762d8e1e13471#0ba94c5078e3131b650c033aa9d762d8e1e13471"
-dependencies = [
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "native-window-chrome"
-version = "0.1.0"
-source = "git+https://github.com/native-rs/sdk?rev=c4f2f3a00281db3d3b2c9724faeaada6d8b7f43a#c4f2f3a00281db3d3b2c9724faeaada6d8b7f43a"
 dependencies = [
  "windows-sys 0.61.2",
 ]
@@ -337,8 +338,9 @@ version = "0.1.25"
 dependencies = [
  "native-bridge",
  "native-contracts 0.1.0 (git+https://github.com/native-rs/sdk?rev=0ba94c5078e3131b650c033aa9d762d8e1e13471)",
+ "native-contracts 0.1.0 (git+https://github.com/native-rs/sdk?rev=20a032efec294e3efb025d9d46b6d5470c52b8b6)",
  "native-ui",
- "native-window-chrome 0.1.0 (git+https://github.com/native-rs/sdk?rev=0ba94c5078e3131b650c033aa9d762d8e1e13471)",
+ "native-window-chrome",
  "png",
  "serde",
  "serde_json",
