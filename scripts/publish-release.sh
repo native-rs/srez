@@ -155,6 +155,15 @@ PYASSET
 }
 
 main_unchanged
+# .26 is the only release coordinated with a migration of Hub's version-specific pins.
+# Never stage from a manual/PR rebuild; keep already-published maintenance checks intact.
+if [[ "$tag" == v0.1.26 ]]; then
+    current="$(gh api "repos/$repository/releases/latest" --jq .tag_name)"
+    if [[ "$current" != "$tag" ]]; then
+        [[ "$current" == v0.1.25 && "${GITHUB_EVENT_NAME:?}" == push ]]
+        test "$(gh api "repos/$repository/releases/latest" --jq .id)" = 488984907
+    fi
+fi
 if read_tag_target; then
     if [[ "$tag_sha" != "$GITHUB_SHA" ]]; then
         verify_published_ancestor "$tag_sha"
@@ -235,6 +244,10 @@ if [[ "$draft" == true ]]; then
     verify_assets strict
     main_unchanged
     verify_tag
+    if [[ "$tag" == v0.1.26 ]]; then
+        python3 "$GITHUB_WORKSPACE/scripts/srez026_stage.py" record "$release_id" "$work"
+        exit 0
+    fi
     gh release edit "$tag" --repo "$repository" --verify-tag --draft=false --latest
     test "$(gh api "repos/$repository/releases/latest" --jq .tag_name)" = "$tag"
 else

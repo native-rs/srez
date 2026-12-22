@@ -21,7 +21,7 @@ pub enum Action {
     Folder,
     Desktop,
     Start,
-    DisableSnipping,
+    CaptureShortcut,
     Install,
     Launch,
     Back,
@@ -45,7 +45,7 @@ pub enum Page<'a> {
         updating: bool,
         desktop: bool,
         startup: bool,
-        disable_snipping: bool,
+        take_snipping_shortcut: bool,
     },
     Installing {
         seconds: f64,
@@ -73,10 +73,10 @@ impl Page<'_> {
                         control(FIELD_AREA, Action::Folder),
                         control(DESKTOP, Action::Desktop),
                         control(START, Action::Start),
+                        control(NATIVE, Action::CaptureShortcut),
                     ]);
                 }
                 out.extend([
-                    control(NATIVE, Action::DisableSnipping),
                     control(PRIMARY, Action::Install),
                     control(CLOSE, Action::Close),
                 ]);
@@ -183,7 +183,7 @@ pub fn render(
             updating,
             desktop,
             startup,
-            disable_snipping,
+            take_snipping_shortcut,
         } => {
             text(
                 &mut surface,
@@ -239,22 +239,24 @@ pub fn render(
             if *updating {
                 surface.paragraph(Area(25, 187, 456, 58), "Закрой Срез в трее перед продолжением. Настройки и папка установки сохранятся.", 13., colors.muted);
             }
-            option(
-                &mut surface,
-                NATIVE,
-                "Отключить штатные «Ножницы»",
-                *disable_snipping,
-                Action::DisableSnipping,
-                &control,
-            );
-            text(
-                &mut surface,
-                Area(50, 296, 444, 21),
-                "Вернуть «Ножницы» можно в настройках Среза.",
-                12.,
-                Weight::Regular,
-                colors.muted,
-            );
+            if !*updating {
+                option(
+                    &mut surface,
+                    NATIVE,
+                    "Открывать Срез по Win + Shift + S",
+                    *take_snipping_shortcut,
+                    Action::CaptureShortcut,
+                    &control,
+                );
+                text(
+                    &mut surface,
+                    Area(50, 296, 444, 21),
+                    "Если не включать, захват Среза открывается по Ctrl + Shift + F8.",
+                    12.,
+                    Weight::Regular,
+                    colors.muted,
+                );
+            }
             text(
                 &mut surface,
                 SECONDARY,
@@ -439,7 +441,7 @@ pub fn preview(path: &std::path::Path, page: &str) -> Result<(), Box<dyn std::er
             updating: true,
             desktop: false,
             startup: false,
-            disable_snipping: false,
+            take_snipping_shortcut: false,
         },
         "installing" => Page::Installing {
             seconds: 0.27,
@@ -454,7 +456,7 @@ pub fn preview(path: &std::path::Path, page: &str) -> Result<(), Box<dyn std::er
             updating: false,
             desktop: false,
             startup: false,
-            disable_snipping: false,
+            take_snipping_shortcut: false,
         },
     };
     let scale = std::env::var("SREZ_PREVIEW_SCALE")

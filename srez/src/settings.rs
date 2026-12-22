@@ -78,11 +78,12 @@ impl Section {
         let i = SECTIONS.iter().position(|v| v.0 == self).unwrap();
         SECTIONS[(i + if reverse { SECTIONS.len() - 1 } else { 1 }) % SECTIONS.len()].0
     }
-    fn controls(self) -> &'static [Setting] {
+    fn controls(self, policy_owned: bool) -> &'static [Setting] {
         match self {
             Self::Capture => CAPTURE,
             Self::Video => VIDEO,
-            Self::Windows => WINDOWS,
+            Self::Windows if policy_owned => WINDOWS,
+            Self::Windows => &WINDOWS[..2],
         }
     }
 }
@@ -113,7 +114,7 @@ const HISTORY: Area = Area(420, 6, 140, 32);
 /// Srez has no icon in the notification area; this is where it is closed for good.
 const EXIT: Area = Area(14, 395, 127, 32);
 
-pub fn hit(section: Section, clip: bool, x: i32, y: i32) -> Option<Control> {
+pub fn hit(section: Section, clip: bool, policy_owned: bool, x: i32, y: i32) -> Option<Control> {
     if clip && HISTORY.contains(x, y) {
         return Some(Control::History);
     }
@@ -131,7 +132,7 @@ pub fn hit(section: Section, clip: bool, x: i32, y: i32) -> Option<Control> {
         .find_map(|(area, control)| area.contains(x, y).then_some(control));
     fixed.or_else(|| {
         let (index, setting) = section
-            .controls()
+            .controls(policy_owned)
             .iter()
             .enumerate()
             .find(|(index, _)| row(*index).contains(x, y))?;
@@ -155,8 +156,8 @@ pub fn hit(section: Section, clip: bool, x: i32, y: i32) -> Option<Control> {
 /// The same controls hit by the pointer, in traversal order. Optional actions
 /// do not leave a dead tab stop, and rows belong only to the selected page.
 #[cfg(any(windows, test))]
-fn focus_targets(section: Section, clip: bool) -> impl Iterator<Item = (Control, Area)> {
-    let rows = section.controls().iter().enumerate().flat_map(|(index, setting)| {
+fn focus_targets(section: Section, clip: bool, policy_owned: bool) -> impl Iterator<Item = (Control, Area)> {
+    let rows = section.controls(policy_owned).iter().enumerate().flat_map(|(index, setting)| {
         let area = row(index);
         let holders: [Option<(Control, Area)>; 4] = match *setting {
             Setting::Control(control) => [Some((control, area)), None, None, None],
@@ -177,10 +178,11 @@ fn focus_targets(section: Section, clip: bool) -> impl Iterator<Item = (Control,
 pub fn next_focus(
     section: Section,
     clip: bool,
+    policy_owned: bool,
     current: Option<Control>,
     reverse: bool,
 ) -> Option<Control> {
-    let targets: Vec<_> = focus_targets(section, clip).collect();
+    let targets: Vec<_> = focus_targets(section, clip, policy_owned).collect();
     let len = targets.len();
     let index = current.and_then(|c| targets.iter().position(|&(v, _)| v == c));
     targets.get(match (index, reverse) {
@@ -192,8 +194,8 @@ pub fn next_focus(
 }
 
 #[cfg(any(windows, test))]
-pub fn focus_area(section: Section, clip: bool, control: Control) -> Option<Area> {
-    focus_targets(section, clip)
+pub fn focus_area(section: Section, clip: bool, policy_owned: bool, control: Control) -> Option<Area> {
+    focus_targets(section, clip, policy_owned)
         .find_map(|(c, area)| (c == control).then_some(area))
 }
 
@@ -205,7 +207,7 @@ pub struct View<'a> {
     pub pin: Option<Hotkey>,
     pub listen: Option<bool>,
     pub hook_ok: bool,
-    pub snipping_label: &'a str,
+    pub integration_enabled: bool,
     pub snipping_blocked: bool,
     pub hover: Option<Control>,
     pub status: &'a str,
@@ -252,6 +254,8 @@ impl Control {
                 "Win + Shift + S",
                 Some(if !config.take_snipping_shortcut {
                     "Открывает штатные «Ножницы»"
+                } else if !view.integration_enabled {
+                    "Связь выключена. Сочетание у Windows"
                 } else if view.hook_ok {
                     "Открывает Срез"
                 } else {
@@ -265,12 +269,8 @@ impl Control {
             ),
             Self::Snipping => (
                 "Штатные «Ножницы»",
-                Some(view.snipping_label),
-                button(if view.snipping_blocked {
-                    "Разрешить запуск"
-                } else {
-                    "Отключить запуск"
-                }),
+                Some("Срез раньше запрещал запуск штатных «Ножниц»"),
+                button("Снять старый запрет"),
             ),
             Self::Close
             | Self::History
@@ -291,7 +291,9 @@ fn binding(key: Option<Hotkey>, listen: bool) -> String {
     }
 }
 
-pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
+/// The focusable unit for setting rows is the entire clickable row, not just
+/// its switch glyph. Keyboard focus is painted last and never changes layout.
+pub fn render_focused(view: &View<'_>, w: u32, h: u32, focus: Option<Area>) -> Option<Pixmap> {
     let mut surface = Canvas::new(w, h, WIDTH, HEIGHT)?;
     let colors = surface.palette;
     let hovered = |control| view.hover == Some(control);
@@ -333,7 +335,7 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
             13., if active { Weight::Demi } else { Weight::Regular }, colors.ink);
     }
     surface.line(&[(0., 98.), (WIDTH as f32, 98.)], colors.rule, 1.);
-    for (index, &setting) in view.section.controls().iter().enumerate() {
+    for (index, &setting) in view.section.controls(view.snipping_blocked).iter().enumerate() {
         let area = row(index);
         let Area(x, y, w, h) = area;
         match setting {
@@ -435,27 +437,7 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
                         || control == Control::Pin && view.listen == Some(true),
                 );
             }
-            Value::Switch(active) => {
-                let left = x + w - 40;
-                surface.rounded(
-                    Area(left, y + 17, 36, 20),
-                    11.,
-                    if active {
-                        colors.accent
-                    } else if over {
-                        colors.wash
-                    } else {
-                        colors.paper
-                    },
-                    (!active).then_some(colors.muted),
-                );
-                surface.rounded(
-                    Area(left + if active { 19 } else { 3 }, y + 20, 14, 14),
-                    8.,
-                    if active { colors.white } else { colors.muted },
-                    None,
-                );
-            }
+            Value::Switch(active) => draw_switch(&mut surface, area, active, over),
         }
     }
 
@@ -476,7 +458,50 @@ pub fn render(view: &View<'_>, w: u32, h: u32) -> Option<Pixmap> {
         hovered(Control::Update),
         false,
     );
+    if let Some(Area(x, y, w, h)) = focus {
+        let theme = if colors.paper == srez_ui::DARK.paper { native_ui::Theme::DARK } else { native_ui::Theme::LIGHT };
+        let stroke = i32::from(theme.metrics.focus_width);
+        // One DIP clear of the border. The stroke lies on either side of its path.
+        let inset = 1 + (stroke + 1) / 2;
+        if stroke > 0 && w > inset * 2 && h > inset * 2 {
+            let radius = (i32::from(theme.metrics.control_radius) - inset).max(0);
+            surface.outline(Area(x + inset, y + inset, w - inset * 2, h - inset * 2),
+                radius as f32, stroke as f32, theme.colors.focus.components());
+        }
+    }
     Some(surface.finish())
+}
+
+/// Rasterize the same Design switch model used by the SDK GPUI control,
+/// without loading GPUI or changing the Settings hit area or Windows focus.
+fn draw_switch(surface: &mut Canvas, row: Area, active: bool, hover: bool) {
+    use native_ui::{Control as SdkControl, Interaction, Rgb, Theme};
+    let paper = surface.palette.paper;
+    let theme = if paper == srez_ui::DARK.paper { Theme::DARK } else { Theme::LIGHT };
+    let paint = theme.paint(
+        SdkControl::Switch,
+        Interaction { selected: active, hovered: hover, ..Interaction::default() },
+    );
+    let metrics = theme.metrics;
+    let Area(x, y, width, height) = row;
+    let track_w = i32::from(metrics.switch_width);
+    let track_h = i32::from(metrics.switch_height);
+    let thumb = i32::from(metrics.switch_thumb);
+    let inset = i32::from(metrics.switch_inset);
+    let right = x + width - 4;
+    let left = right - track_w;
+    let top = y + (height - track_h) / 2;
+    let center = y + (height - thumb) / 2;
+    let background = Rgb(paper.0, paper.1, paper.2);
+    surface.rounded(
+        Area(left, top, track_w, track_h),
+        track_h as f32 / 2.,
+        paint.fill.over(background).components(),
+        paint.border.map(Rgb::components),
+    );
+    let thumb_x = if active { right - inset - thumb } else { left + inset };
+    let color = if active { theme.colors.ink } else { theme.colors.muted };
+    surface.rounded(Area(thumb_x, center, thumb, thumb), thumb as f32 / 2., color.components(), None);
 }
 
 fn text(
@@ -557,7 +582,7 @@ pub fn preview(path: &std::path::Path, section: Section) -> Result<(), Box<dyn s
         pin: config.pin,
         listen: None,
         hook_ok: true,
-        snipping_label: "Запуск разрешён",
+        integration_enabled: true,
         snipping_blocked: false,
         hover: None,
         status: "",
@@ -569,10 +594,11 @@ pub fn preview(path: &std::path::Path, section: Section) -> Result<(), Box<dyn s
         .and_then(|value| value.parse::<u32>().ok())
         .filter(|value| matches!(value, 100 | 125 | 150 | 200))
         .unwrap_or(150);
-    let pixmap = render(
+    let pixmap = render_focused(
         &view,
         WIDTH as u32 * scale / 100,
         HEIGHT as u32 * scale / 100,
+        None,
     )
     .ok_or("could not render settings")?;
     pixmap.save_png(path)?;
@@ -586,18 +612,18 @@ mod tests {
     #[test]
     fn tabs_and_control_hit_targets() {
         for &(tab, _, Area(x, y, w, h)) in SECTIONS {
-            assert!(hit(tab, false, x + w / 2, y + h / 2) == Some(Control::Tab(tab)));
+            assert!(hit(tab, false, true, x + w / 2, y + h / 2) == Some(Control::Tab(tab)));
             assert!(tab.next(false).next(true) == tab);
-            assert!(hit(tab, true, 470, 21) == Some(Control::History));
-            assert!(hit(tab, false, 25, 410) == Some(Control::Exit));
-            assert!(hit(tab, false, 470, 21).is_none());
-            for (i, &item) in tab.controls().iter().enumerate() {
+            assert!(hit(tab, true, true, 470, 21) == Some(Control::History));
+            assert!(hit(tab, false, true, 25, 410) == Some(Control::Exit));
+            assert!(hit(tab, false, true, 470, 21).is_none());
+            for (i, &item) in tab.controls(true).iter().enumerate() {
                 let a = row(i);
                 match item {
                     Setting::Mode => {
                         for (k, &m) in MODES.iter().enumerate() {
                             assert!(
-                                hit(tab, false, mode_choice(a, k).0 + 4, a.1 + 20)
+                                hit(tab, false, true, mode_choice(a, k).0 + 4, a.1 + 20)
                                     == Some(Control::ChooseMode(m))
                             );
                         }
@@ -605,13 +631,13 @@ mod tests {
                     Setting::Fps => {
                         for (k, &fps) in RATES.iter().enumerate() {
                             assert!(
-                                hit(tab, false, fps_choice(a, k).0 + 4, a.1 + 20)
+                                hit(tab, false, true, fps_choice(a, k).0 + 4, a.1 + 20)
                                     == Some(Control::ChooseFps(fps))
                             );
                         }
                     }
                     Setting::Control(c) => {
-                        assert!(hit(tab, false, a.0 + a.2 - 15, a.1 + 25) == Some(c))
+                        assert!(hit(tab, false, true, a.0 + a.2 - 15, a.1 + 25) == Some(c))
                     }
                 }
             }
@@ -622,20 +648,28 @@ mod tests {
     fn keyboard_covers_only_visible_controls_and_wraps_in_both_directions() {
         for &(page, _, _) in SECTIONS {
             for clip in [false, true] {
-                let targets: Vec<_> = focus_targets(page, clip).collect();
-                assert!(next_focus(page, clip, None, false) == Some(Control::Tab(Section::Capture)));
-                assert!(next_focus(page, clip, None, true) == Some(Control::Close));
+                let targets: Vec<_> = focus_targets(page, clip, true).collect();
+                assert!(next_focus(page, clip, true, None, false) == Some(Control::Tab(Section::Capture)));
+                assert!(next_focus(page, clip, true, None, true) == Some(Control::Close));
                 for (i, &(control, Area(x, y, w, h))) in targets.iter().enumerate() {
                     let c = Some(control);
-                    assert!(hit(page, clip, x + w / 2, y + h / 2) == c);
-                    assert!(next_focus(page, clip, c, false) == Some(targets[(i + 1) % targets.len()].0));
-                    assert!(next_focus(page, clip, c, true) == Some(targets[(i + targets.len() - 1) % targets.len()].0));
-                    assert!(focus_area(page, clip, control).is_some());
+                    assert!(hit(page, clip, true, x + w / 2, y + h / 2) == c);
+                    assert!(next_focus(page, clip, true, c, false) == Some(targets[(i + 1) % targets.len()].0));
+                    assert!(next_focus(page, clip, true, c, true) == Some(targets[(i + targets.len() - 1) % targets.len()].0));
+                    assert!(focus_area(page, clip, true, control).is_some());
                 }
-                assert!(focus_area(page, clip, Control::History).is_some() == clip);
-                assert!(focus_area(page, clip, Control::ChooseFps(60)).is_some() == (page == Section::Video));
+                assert!(focus_area(page, clip, true, Control::History).is_some() == clip);
+                assert!(focus_area(page, clip, true, Control::ChooseFps(60)).is_some() == (page == Section::Video));
             }
         }
+    }
+
+    #[test]
+    fn old_policy_removal_is_not_exposed_without_owned_policy() {
+        let a = row(2);
+        assert!(hit(Section::Windows, false, false, a.0 + 4, a.1 + 20).is_none());
+        assert!(focus_area(Section::Windows, false, false, Control::Snipping).is_none());
+        assert!(focus_area(Section::Windows, false, true, Control::Snipping).is_some());
     }
 
     #[test]

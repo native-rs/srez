@@ -25,16 +25,21 @@ function CheckRegistration(){
         if(!(Test-Path $marker) -or [IO.Path]::GetFullPath([IO.File]::ReadAllText($marker)) -ine [IO.Path]::GetFullPath($app)){throw 'Missing/mismatched owner after startup'}
     } finally {if(!$p.HasExited){Stop-Process -Id $p.Id;$null=$p.WaitForExit(5000)}}
 }
-if(Test-Path $marker){throw 'Expected isolated user profile'}
+$settings=Join-Path $env:LOCALAPPDATA 'Srez/settings.json'
+if((Test-Path $marker) -or (Test-Path $settings)){throw 'Expected isolated user profile'}
 foreach($mode in @('owner','foreign','missing')){
     Install $Installer
     CheckRegistration
+    [IO.Directory]::CreateDirectory((Split-Path $settings)) | Out-Null
+    [IO.File]::WriteAllText($settings,('{"frames_per_second":30,"qa_case":"'+$mode+'"}'))
+    $settingsHash=(Get-FileHash $settings).Hash
     [IO.File]::WriteAllText($off,'disabled')
     $foreign=Join-Path $env:LOCALAPPDATA 'Other Srez/Srez.exe'
     if($mode -eq 'foreign'){[IO.File]::WriteAllText($marker,$foreign)}
     if($mode -eq 'missing'){[IO.File]::Delete($marker)}
     Uninstall $Installer
     if(Test-Path $app){throw 'Executable not removed'}
+    if(!(Test-Path $settings) -or (Get-FileHash $settings).Hash -cne $settingsHash){throw 'User settings changed on uninstall'}
     if([IO.File]::ReadAllText($off) -cne 'disabled'){throw 'Disable preference lost'}
     if($mode -eq 'foreign'){
         if([IO.File]::ReadAllText($marker) -cne $foreign){throw 'Foreign owner touched'}

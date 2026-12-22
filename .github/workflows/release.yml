@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  NATIVE_SETUP_REV: e35bcb816ac96abe8dcdbe488a73974c11974236
+  NATIVE_SETUP_REV: 0ba94c5078e3131b650c033aa9d762d8e1e13471
 
 concurrency:
   group: srez-release-${{ github.ref }}
@@ -25,8 +25,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Validate the one-shot 0.1.26 hold (offline)
+        run: |
+          bash -n scripts/publish-release.sh
+          python3 scripts/test_srez026_stage.py
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends msitools wixl nasm
       - run: ./scripts/build-release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binding-build-srez
+          path: binding-build/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: preview-files
@@ -111,6 +120,9 @@ jobs:
           $asset = "$pwd/preview/Srez-Preview-Setup-$version-x64.exe"
           native-setup pack --manifest $file --payload preview-files --out $asset | Out-Host
           if ($LASTEXITCODE -or !(Get-Item $asset).Length) { throw 'Empty installer' }
+          $file=Get-Item -LiteralPath $asset
+          $null=New-Item -ItemType Directory -Force binding-native
+          [ordered]@{source_commit=$env:GITHUB_SHA; tag="v$version"; asset_name=$file.Name; asset_bytes=$file.Length; asset_sha256=(Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()} | ConvertTo-Json | Set-Content -LiteralPath binding-native/nativesetup-identity.json -Encoding utf8NoBOM
       - name: Install, update and remove the standalone Preview
         shell: pwsh
         run: |
@@ -134,6 +146,11 @@ jobs:
           if (!(Test-Path "$dir\Srez.exe")) { throw 'update failed' }
           Invoke-Wait "$dir\Uninstall.exe"
           if ((Test-Path "$dir\Srez.exe") -or (Test-Path $key) -or !(Test-Path "$dir\user.txt")) { throw 'uninstall failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binding-native-setup-identity
+          path: binding-native/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         id: preview
         with:
@@ -194,6 +211,33 @@ jobs:
           path: settings-proof
           if-no-files-found: warn
 
+  settings-focus:
+    name: Settings focus / ${{ matrix.scheme }}
+    needs: test-install
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        scheme: [light, dark]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-setup
+          path: candidate
+      - name: Compare release and candidate via installed Settings, on the same desktop
+        shell: pwsh
+        run: ./scripts/test-settings-focus-pair.ps1 -Scheme '${{ matrix.scheme }}' -Output "$pwd/focus-proof" -Candidate (Get-ChildItem candidate/Srez-Preview-Setup-*-x64.exe).FullName
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: settings-focus-${{ matrix.scheme }}
+          path: focus-proof/
+          if-no-files-found: warn
+
   selection-feedback:
     needs: build
     runs-on: windows-2025
@@ -228,6 +272,118 @@ jobs:
           path: selection-proof/*.json
           if-no-files-found: warn
 
+  shortcut-lifecycle:
+    needs: test-install
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [native, msi, exe]
+        scenario: [fresh, upgrade-on, upgrade-off]
+        include:
+          - {family: exe, scenario: fresh-opt-in-wizard}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: matrix.family == 'native'
+        with:
+          name: preview-setup
+          path: candidate
+      - uses: actions/download-artifact@v4
+        if: matrix.family != 'native'
+        with:
+          name: srez-windows
+          path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: binding-build-srez
+          path: binding-build/
+      - uses: actions/download-artifact@v4
+        if: matrix.family == 'native'
+        with:
+          name: binding-native-setup-identity
+          path: binding-native/
+      - name: Verify the installed shortcut preference and absence of policy writes
+        env:
+          FAMILY: ${{ matrix.family }}
+          SCENARIO: ${{ matrix.scenario }}
+        shell: pwsh
+        run: |
+          $v=(Get-Content release-version -Raw).Trim()
+          $file=switch($env:FAMILY){
+            'native' {"Srez-Preview-Setup-$v-x64.exe"}
+            'msi' {"Srez-$v-x64.msi"}
+            'exe' {"SrezSetup-$v-x64.exe"}
+          }
+          pwsh -NoLogo -NoProfile -STA -File ./scripts/test-shortcut-lifecycle.ps1 -Family $env:FAMILY -Scenario $env:SCENARIO -Candidate "candidate/$file"
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: evidence-srez-${{ matrix.family }}-lifecycle-${{ matrix.scenario }}
+          path: binding-evidence/
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: failure() && matrix.family == 'exe'
+        with:
+          name: wizard-failure-${{ matrix.scenario }}
+          path: wizard-failure
+          if-no-files-found: ignore
+
+  installed-binding:
+    needs: test-install
+    runs-on: windows-2025
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [native, msi]
+        scenario: [clean, upgrade-current]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: matrix.family == 'native'
+        with:
+          name: preview-setup
+          path: candidate
+      - uses: actions/download-artifact@v4
+        if: matrix.family == 'msi'
+        with:
+          name: srez-windows
+          path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: binding-build-srez
+          path: binding-build/
+      - uses: actions/download-artifact@v4
+        if: matrix.family == 'native'
+        with:
+          name: binding-native-setup-identity
+          path: binding-native/
+      - name: Build exact Bridge sender for installer QA only
+        run: cargo build --locked --release --example verify_windows_binding --manifest-path srez/Cargo.toml
+      - name: Verify live and cold binding decisions in installed Srez
+        env:
+          FAMILY: ${{ matrix.family }}
+          CASE: ${{ matrix.scenario }}
+        shell: pwsh
+        run: |
+          $v=(Get-Content release-version -Raw).Trim()
+          $file=if($env:FAMILY -eq 'native'){"Srez-Preview-Setup-$v-x64.exe"}else{"Srez-$v-x64.msi"}
+          pwsh -NoLogo -NoProfile -STA -File ./scripts/test-live-windows-binding.ps1 -Family $env:FAMILY -Candidate "candidate/$file" -Probe srez/target/release/examples/verify_windows_binding.exe -Scenario $env:CASE
+          if($LASTEXITCODE){exit $LASTEXITCODE}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: evidence-srez-${{ matrix.family }}-binding-${{ matrix.scenario }}
+          path: binding-evidence/
+          if-no-files-found: error
+
   installed-marker-lifecycle:
     needs: test-install
     runs-on: windows-2025
@@ -257,7 +413,7 @@ jobs:
           ./scripts/test-marker-lifecycle.ps1 -Family $env:FAMILY -Installer $files[0].FullName
 
   publish:
-    needs: [build, test-install, installed-preview, selection-feedback, installed-marker-lifecycle]
+    needs: [build, test-install, installed-preview, settings-focus, selection-feedback, shortcut-lifecycle, installed-binding, installed-marker-lifecycle]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -279,3 +435,11 @@ jobs:
           PREVIEW_ARTIFACT_DIGEST: ${{ needs.test-install.outputs.preview_digest }}
         shell: bash
         run: bash scripts/publish-release.sh
+      - name: Save version-specific immutable stage receipt (no installer in receipt)
+        if: hashFiles('srez-0.1.26-held.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: srez-0.1.26-held-receipt
+          path: srez-0.1.26-held.json
+          if-no-files-found: error
+          retention-days: 30

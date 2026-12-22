@@ -1,0 +1,51 @@
+name: Promote held Srez 0.1.26 after Hub compatibility
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: "Successful Srez main staging run ID"
+        required: true
+        type: string
+      draft_id:
+        description: "Exact held GitHub Release ID"
+        required: true
+        type: string
+      commit:
+        description: "Exact tested main commit (40 lowercase hex)"
+        required: true
+        type: string
+      receipt_sha256:
+        description: "Receipt JSON SHA-256 printed by that main staging run"
+        required: true
+        type: string
+
+permissions: {}
+jobs:
+  promote:
+    if: github.repository == 'native-rs/srez' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      actions: read
+      contents: write
+    concurrency:
+      group: preview-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Promote the exact held draft (never rebuild, retag or upload)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+          RELEASE_ID: ${{ inputs.draft_id }}
+          COMMIT: ${{ inputs.commit }}
+          RECEIPT: ${{ inputs.receipt_sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/srez026_stage.py guard "$SOURCE_RUN" "$RELEASE_ID" "$COMMIT" "$RECEIPT"
+          gh api --method PATCH "repos/native-rs/srez/releases/$RELEASE_ID" -F draft=false -f make_latest=true > /dev/null
+          python3 scripts/srez026_stage.py after "$SOURCE_RUN" "$RELEASE_ID" "$COMMIT" "$RECEIPT"

@@ -36,6 +36,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const NATIVE_CAPTURE: u32 = WM_APP + 50;
+const WINDOWS_SNIPPING_START: u32 = WM_APP + 51;
 const START: u32 = WM_APP + 11;
 const SETTINGS: u32 = WM_APP + 12;
 const REMAP: u32 = WM_APP + 13;
@@ -53,7 +54,20 @@ const NOTICE_MS: u32 = 4500;
 const SCROLL_SETTLE_MS: u32 = 350;
 const SCROLL_SAMPLE_MS: u32 = 160;
 
-thread_local! { static STATE:RefCell<Option<App>>=const {RefCell::new(None)}; }
+thread_local! {
+    static STATE: RefCell<Option<App>> = const { RefCell::new(None) };
+    // This UI thread has one Settings HWND. Unknown/high contrast stays on the
+    // system focus cue. Consume the same contrast query already made for DWM,
+    // instead of doing another accessibility query on every paint.
+    static SETTINGS_DESIGN_FOCUS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+unsafe fn refresh_settings_chrome(hwnd: HWND) {
+    let report = unsafe { native_window_chrome::apply_path_window_chrome(hwnd) };
+    SETTINGS_DESIGN_FOCUS.with(|value| {
+        value.set(report.is_ok_and(|r| r.contrast == native_window_chrome::Contrast::Standard));
+    });
+}
 
 struct Selection {
     desk: Rect,
@@ -437,6 +451,7 @@ struct App {
     pin_hotkey: Option<Hotkey>,
     listen: Option<bool>,
     hook_ok: bool,
+    integration_enabled: bool,
     settings_status: String,
     settings_section: crate::settings::Section,
     settings_focus: Option<crate::settings::Control>,
@@ -514,6 +529,7 @@ pub fn run() {
         let error_path = config_path.with_file_name("update-error.txt");
         let update_error = std::fs::read_to_string(&error_path).unwrap_or_default();
         let _ = std::fs::remove_file(error_path);
+        crate::integration::register();
         let mut app = App {
             service,
             overlay: make("Срез · Захват", WS_EX_TOOLWINDOW | WS_EX_TOPMOST, hidden),
@@ -554,6 +570,7 @@ pub fn run() {
             pin_hotkey: None,
             listen: None,
             hook_ok: hotkey::start(service),
+            integration_enabled: crate::integration::requested().unwrap_or(false),
             settings_status: update_error,
             settings_section: crate::settings::Section::default(),
             settings_focus: None,
@@ -576,7 +593,7 @@ pub fn run() {
             generation: 0,
             exiting: false,
         };
-        if let Err(err) = app.register_primary(app.config.capture_binding()) {
+        if let Err(err) = app.register_primary(app.config.capture_binding_for(app.integration_enabled)) {
             app.settings_status =
                 format!("{err} Резервное сочетание — {}.", Hotkey::FALLBACK.label());
             let _ = app.register_primary(Hotkey::FALLBACK);
@@ -807,7 +824,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
                 return 0;
             }
         } else {
-            let _ = native_window_chrome::apply_path_window_chrome(hwnd);
+            refresh_settings_chrome(hwnd);
             invalidate(hwnd);
         }
     }
@@ -826,6 +843,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -
 impl App {
     fn event(&mut self, hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
         if hwnd == self.service {
+            if let Some(result) = crate::integration::handle(msg, w, l, |enabled| {
+                self.reconcile_windows_binding(enabled)
+            }) {
+                return Some(result);
+            }
             match msg {
                 NATIVE_CAPTURE
                     if self.record.is_none()
@@ -837,6 +859,7 @@ impl App {
                         selected.mode = Mode::Shot;
                     }
                 }
+                WINDOWS_SNIPPING_START if hotkey::accepts_capture(l) => self.show_capture(),
                 START => self.show_capture(),
                 SETTINGS => self.show_settings(),
                 PIN_LAST => self.pin_last(),
@@ -1053,7 +1076,7 @@ impl App {
         if !key.allowed() {
             return Err("Выбери сочетание с буквой, цифрой или функциональной клавишей.".into());
         }
-        if key == Hotkey::CAPTURE && !self.config.take_snipping_shortcut {
+        if key == Hotkey::CAPTURE && !(self.config.take_snipping_shortcut && self.integration_enabled) {
             return Err("Сочетание Win + Shift + S сейчас у штатных «Ножниц».".into());
         }
         if self.pin_hotkey == Some(key) {
@@ -1066,7 +1089,7 @@ impl App {
         self.unregister_primary(old);
         let register = |this: &Self, key: Hotkey| -> bool {
             if key == Hotkey::CAPTURE {
-                this.hook_ok && this.config.take_snipping_shortcut
+                this.hook_ok && this.config.take_snipping_shortcut && this.integration_enabled
             } else {
                 unsafe {
                     RegisterHotKey(
@@ -1195,7 +1218,7 @@ impl App {
         self.hover = Point::new(-1, -1);
         self.settings_focus = None;
         unsafe {
-            let _ = native_window_chrome::apply_path_window_chrome(self.settings);
+            refresh_settings_chrome(self.settings);
         }
         place(self.settings, r, false);
         foreground(self.settings);
@@ -2155,7 +2178,7 @@ impl App {
                 invalidate(self.overlay);
             }
             Action::Autorun => self.toggle_autorun(),
-            Action::NativeSnipping => self.toggle_native_snipping(),
+            Action::NativeSnipping => self.restore_owned_snipping_policy(),
             Action::SnippingShortcut => {
                 self.cancel_remap();
                 self.settings_status = self
@@ -2273,6 +2296,7 @@ impl App {
                 self.settings_focus = settings::next_focus(
                     self.settings_section,
                     self.clip_available,
+                    self.snipping_status == crate::snipping::Status::Blocked,
                     self.settings_focus,
                     down(VK_SHIFT),
                 );
@@ -2283,7 +2307,10 @@ impl App {
                 // A held activation key must not toggle the same action repeatedly.
                 if l & (1 << 30) == 0 {
                     let control = self.settings_focus.unwrap();
-                    if settings::focus_area(self.settings_section, self.clip_available, control)
+                    if settings::focus_area(
+                        self.settings_section, self.clip_available,
+                        self.snipping_status == crate::snipping::Status::Blocked, control
+                    )
                         .is_some()
                     {
                         self.activate_setting(control, Point::default());
@@ -2693,47 +2720,64 @@ impl App {
         }
     }
     fn sync_snipping_hook(&self) {
-        hotkey::enable(self.hook_ok && self.config.take_snipping_shortcut);
+        hotkey::enable(self.hook_ok && self.config.take_snipping_shortcut && self.integration_enabled);
     }
 
-    fn toggle_native_snipping(&mut self) {
-        use crate::snipping::{self, Effect, Status};
-        self.cancel_remap();
-        let restore = snipping::status() == Status::Blocked;
-        let result = if restore {
-            snipping::restore()
-        } else {
-            snipping::disable()
+    fn reconcile_windows_binding(
+        &mut self,
+        enabled: bool,
+    ) -> Option<native_bridge::integration_binding::Binding> {
+        use native_bridge::integration_binding::Binding;
+        self.integration_enabled = enabled;
+        if !enabled {
+            // Deactivate before touching the alternative key. The event handler
+            // also rejects a queued message for the old Win+Shift+S combination.
+            self.sync_snipping_hook();
+        }
+        let target = self.config.capture_binding_for(enabled);
+        let good = match self.register_primary(target) {
+            Ok(()) => {
+                self.sync_snipping_hook();
+                self.settings_status.clear();
+                !enabled || !self.config.take_snipping_shortcut || hotkey::primary_enabled()
+            }
+            Err(error) => {
+                self.settings_status = error;
+                false
+            }
         };
+        invalidate(self.settings);
+        if !good {
+            return None;
+        }
+        Some(if hotkey::primary_enabled() { Binding::Owned } else { Binding::NotOwned })
+    }
+
+    fn restore_owned_snipping_policy(&mut self) {
+        use crate::snipping::{self, Status};
+        self.cancel_remap();
+        if snipping::status() != Status::Blocked {
+            self.snipping_status = snipping::status();
+            return;
+        }
+        let result = snipping::restore();
         self.snipping_status = snipping::status();
-        self.settings_status = match (restore, result) {
-            (_, Ok(Effect::External)) => {
-                "Действующая политика Windows управляет запуском «Ножниц».".into()
-            }
-            (true, Ok(_)) => "Запрет Среза снят. Назначение хоткея сохранено.".into(),
-            (false, Ok(Effect::Policy)) => {
-                "Запрет запуска включён для текущей учётной записи.".into()
-            }
-            (false, Ok(Effect::Shortcut)) => {
-                "Системный запрет доступен в поддерживаемых редакциях Windows при установке Среза."
-                    .into()
-            }
-            (false, Ok(Effect::Restricted)) => {
-                "Windows отказала в изменении политики запуска.".into()
-            }
-            (_, Err(error)) => format!("Не удалось изменить запрет запуска. {error}"),
+        self.settings_focus = None;
+        self.settings_status = match result {
+            Ok(_) => "Старый запрет Среза снят. Назначение хоткея сохранено.".into(),
+            Err(error) => format!("Не удалось снять старый запрет Среза. {error}"),
         };
         invalidate(self.settings);
     }
 
     fn toggle_snipping_shortcut(&mut self) -> Result<String, String> {
         let take = !self.config.take_snipping_shortcut;
-        if take && !self.hook_ok {
+        if take && self.integration_enabled && !self.hook_ok {
             return Err("Срез не смог подключить системный хоткей.".into());
         }
         let previous = self.capture_hotkey;
         self.config.take_snipping_shortcut = take;
-        if let Err(error) = self.register_primary(self.config.capture_binding()) {
+        if let Err(error) = self.register_primary(self.config.capture_binding_for(self.integration_enabled)) {
             self.config.take_snipping_shortcut = !take;
             if let Some(key) = previous {
                 let _ = self.register_primary(key);
@@ -2748,7 +2792,9 @@ impl App {
             return Err(format!("Не удалось сохранить настройку. {error}"));
         }
         self.sync_snipping_hook();
-        Ok(if take {
+        Ok(if take && !self.integration_enabled {
+            "Выбор сохранён. Пока связь выключена, сочетание остаётся у Windows.".into()
+        } else if take {
             "Win + Shift + S передано Срезу.".into()
         } else {
             "Win + Shift + S возвращено Windows.".into()
