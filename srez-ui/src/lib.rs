@@ -1,4 +1,4 @@
-use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
+use ab_glyph::{Font, FontRef, GlyphId, PxScale, ScaleFont, point};
 use std::sync::OnceLock;
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
 
@@ -26,35 +26,8 @@ pub enum Weight {
 
 pub const REGULAR_FONT: &[u8] = include_bytes!("../assets/fonts/Inter-400Regular.ttf");
 pub const BOLD_FONT: &[u8] = include_bytes!("../assets/fonts/Inter-700Bold.ttf");
-
-#[cfg(windows)]
-fn system_font(weight: Weight) -> Option<FontRef<'static>> {
-    use ab_glyph::VariableFont;
-    static VARIABLE: OnceLock<Option<Vec<u8>>> = OnceLock::new();
-    static REGULAR: OnceLock<Option<Vec<u8>>> = OnceLock::new();
-    static SEMIBOLD: OnceLock<Option<Vec<u8>>> = OnceLock::new();
-    let load = |name: &str| {
-        let root = std::path::PathBuf::from(std::env::var_os("SystemRoot")?);
-        std::fs::read(root.join("Fonts").join(name)).ok()
-    };
-    if let Some(data) = VARIABLE.get_or_init(|| load("SegUIVar.ttf")) {
-        if let Ok(mut font) = FontRef::try_from_slice(data) {
-            let value = match weight {
-                Weight::Regular => 400.,
-                Weight::Medium => 500.,
-                Weight::Demi => 600.,
-            };
-            font.set_variation(b"wght", value);
-            font.set_variation(b"opsz", 14.);
-            return Some(font);
-        }
-    }
-    let bytes = match weight {
-        Weight::Demi => SEMIBOLD.get_or_init(|| load("seguisb.ttf")),
-        _ => REGULAR.get_or_init(|| load("segoeui.ttf")),
-    };
-    FontRef::try_from_slice(bytes.as_deref()?).ok()
-}
+const MEDIUM_FONT: &[u8] = include_bytes!("../assets/fonts/Inter-500Medium.ttf");
+const SEMIBOLD_FONT: &[u8] = include_bytes!("../assets/fonts/Inter-600SemiBold.ttf");
 
 fn font(weight: Weight) -> &'static FontRef<'static> {
     static REGULAR: OnceLock<FontRef<'static>> = OnceLock::new();
@@ -62,16 +35,80 @@ fn font(weight: Weight) -> &'static FontRef<'static> {
     static BOLD: OnceLock<FontRef<'static>> = OnceLock::new();
     let (slot, bytes) = match weight {
         Weight::Regular => (&REGULAR, REGULAR_FONT),
-        Weight::Medium => (&MEDIUM, REGULAR_FONT),
-        Weight::Demi => (&BOLD, BOLD_FONT),
+        Weight::Medium => (&MEDIUM, MEDIUM_FONT),
+        Weight::Demi => (&BOLD, SEMIBOLD_FONT),
     };
-    slot.get_or_init(|| {
-        #[cfg(windows)]
-        if let Some(face) = system_font(weight) {
-            return face;
+    slot.get_or_init(|| FontRef::try_from_slice(bytes).expect("bundled Inter font"))
+}
+
+// Inter here is a Latin and Cyrillic subset: other scripts in user paths come from Segoe UI.
+#[cfg(windows)]
+fn spare(weight: Weight) -> Option<&'static FontRef<'static>> {
+    static BYTES: [OnceLock<Option<Vec<u8>>>; 2] = [OnceLock::new(), OnceLock::new()];
+    static FACES: [OnceLock<Option<FontRef<'static>>>; 2] = [OnceLock::new(), OnceLock::new()];
+    let (slot, name) = match weight {
+        Weight::Demi => (1, "seguisb.ttf"),
+        _ => (0, "segoeui.ttf"),
+    };
+    FACES[slot]
+        .get_or_init(|| {
+            let bytes = BYTES[slot].get_or_init(|| {
+                let root = std::path::PathBuf::from(std::env::var_os("SystemRoot")?);
+                std::fs::read(root.join("Fonts").join(name)).ok()
+            });
+            FontRef::try_from_slice(bytes.as_deref()?).ok()
+        })
+        .as_ref()
+}
+#[cfg(not(windows))]
+fn spare(_: Weight) -> Option<&'static FontRef<'static>> {
+    None
+}
+
+struct Faces {
+    main: &'static FontRef<'static>,
+    spare: Option<&'static FontRef<'static>>,
+    pixels: f32,
+}
+impl Faces {
+    fn new(weight: Weight, pixels: f32) -> Self {
+        Self { main: font(weight), spare: spare(weight), pixels }
+    }
+    fn pick(&self, ch: char) -> (&'static FontRef<'static>, GlyphId) {
+        let id = self.main.glyph_id(ch);
+        if id.0 == 0 {
+            if let Some(face) = self.spare {
+                let other = face.glyph_id(ch);
+                if other.0 != 0 {
+                    return (face, other);
+                }
+            }
         }
-        FontRef::try_from_slice(bytes).expect("bundled Inter font")
-    })
+        (self.main, id)
+    }
+    fn advance(&self, ch: char) -> f32 {
+        self.step(&mut None, ch).3
+    }
+    fn kern(&self, left: char, right: char) -> f32 {
+        let mut prior = None;
+        self.step(&mut prior, left);
+        self.step(&mut prior, right).2
+    }
+    // The face and glyph for `ch`, its kerning against `prior` and its advance.
+    fn step(
+        &self,
+        prior: &mut Option<(&'static FontRef<'static>, GlyphId)>,
+        ch: char,
+    ) -> (&'static FontRef<'static>, GlyphId, f32, f32) {
+        let (face, id) = self.pick(ch);
+        let scaled = face.as_scaled(font_scale(face, self.pixels));
+        let kern = match *prior {
+            Some((before, last)) if std::ptr::eq(before, face) => scaled.kern(last, id),
+            _ => 0.,
+        };
+        *prior = Some((face, id));
+        (face, id, kern, scaled.h_advance(id))
+    }
 }
 
 // ab_glyph scales the ascent-to-descent span. Design sizes describe the em square.
@@ -224,8 +261,7 @@ impl Canvas {
     }
 
     pub fn shorten_path(&self, value: &str, limit: f32, font_size: f32) -> String {
-        let regular = font(Weight::Regular);
-        let face = regular.as_scaled(font_scale(regular, font_size * self.sy));
+        let face = Faces::new(Weight::Regular, font_size * self.sy);
         if measure(&face, value) <= limit * self.sx {
             return value.to_owned();
         }
@@ -237,7 +273,6 @@ impl Canvas {
         if available < 0. {
             return ellipsis(&face, value, width);
         }
-        let mark = face.glyph_id('…');
         let mut start = value.len();
         let mut suffix_width = 0.;
         let mut next = None;
@@ -245,19 +280,17 @@ impl Canvas {
             if index < left.len() {
                 break;
             }
-            let id = face.glyph_id(ch);
-            suffix_width += face.h_advance(id) + next.map_or(0., |right| face.kern(id, right));
-            if suffix_width + face.kern(mark, id) > available {
+            suffix_width += face.advance(ch) + next.map_or(0., |right| face.kern(ch, right));
+            if suffix_width + face.kern('…', ch) > available {
                 break;
             }
-            next = Some(id);
+            next = Some(ch);
             start = index;
         }
         prefix + &value[start..]
     }
     pub fn paragraph(&mut self, area: Area, words: &str, size: f32, color: Rgb) {
-        let regular = font(Weight::Regular);
-        let face = regular.as_scaled(font_scale(regular, size * self.sy));
+        let face = Faces::new(Weight::Regular, size * self.sy);
         let max = area.2 as f32 * self.sx;
         let line_height = (size * 1.52).round() as i32;
         let mut current = String::new();
@@ -306,9 +339,8 @@ impl Canvas {
         color: Rgb,
         align: Align,
     ) {
-        let font = font(weight);
-        let scale = font_scale(font, size * self.sy);
-        let face = font.as_scaled(scale);
+        let faces = Faces::new(weight, size * self.sy);
+        let face = faces.main.as_scaled(font_scale(faces.main, faces.pixels));
         let (x, y, w, h) = (
             area.0 as f32 * self.sx,
             area.1 as f32 * self.sy,
@@ -316,10 +348,10 @@ impl Canvas {
             area.3 as f32 * self.sy,
         );
         let avail = w;
-        let cut = ellipsis(&face, value, avail);
+        let cut = ellipsis(&faces, value, avail);
         let mut x = match align {
             Align::Left => x,
-            Align::Center => x + (w - measure(&face, &cut)) / 2.,
+            Align::Center => x + (w - measure(&faces, &cut)) / 2.,
         };
         let baseline = (y + (h - (face.ascent() - face.descent())) / 2. + face.ascent()).round();
         let stride = self.image.width() as usize;
@@ -327,10 +359,9 @@ impl Canvas {
         let data = self.image.data_mut();
         let mut prior = None;
         for ch in cut.chars() {
-            let id = face.glyph_id(ch);
-            if let Some(previous) = prior {
-                x += face.kern(previous, id);
-            }
+            let (font, id, kern, advance) = faces.step(&mut prior, ch);
+            x += kern;
+            let scale = font_scale(font, faces.pixels);
             if let Some(glyph) =
                 font.outline_glyph(id.with_scale_and_position(scale, point(x, baseline)))
             {
@@ -350,27 +381,22 @@ impl Canvas {
                     }
                 });
             }
-            x += face.h_advance(id);
-            prior = Some(id);
+            x += advance;
         }
     }
 }
 
-fn measure<F: Font>(face: &impl ScaleFont<F>, text: &str) -> f32 {
-    let mut width = 0.;
+fn measure(faces: &Faces, text: &str) -> f32 {
     let mut prior = None;
-    for ch in text.chars() {
-        let id = face.glyph_id(ch);
-        if let Some(prev) = prior {
-            width += face.kern(prev, id);
-        }
-        width += face.h_advance(id);
-        prior = Some(id);
-    }
-    width
+    text.chars()
+        .map(|ch| {
+            let (_, _, kern, advance) = faces.step(&mut prior, ch);
+            kern + advance
+        })
+        .sum()
 }
 
-fn ellipsis<F: Font>(face: &impl ScaleFont<F>, value: &str, limit: f32) -> String {
+fn ellipsis(face: &Faces, value: &str, limit: f32) -> String {
     if measure(face, value) <= limit {
         return value.to_owned();
     }
