@@ -116,8 +116,8 @@ def spec(package, binary):
 directory = pathlib.Path("binding-build")
 directory.mkdir(exist_ok=True)
 data = {"source_commit": os.getenv("GITHUB_SHA"), "component": "native.srez",
-        "bridge_rev": "9e259f8dda250699f5ff937f9549b802e9d83e2e",
-        "sdk_rev": "20a032efec294e3efb025d9d46b6d5470c52b8b6",
+        "bridge_rev": "80cc2c43728a94cc52830760ac437de21b75ff17",
+        "sdk_rev": "67d01a2783b73f288c7a04e0262c3ce936ded147",
         "tag": "v" + pathlib.Path("release-version").read_text().strip(),
         "msi_product_code": pathlib.Path("srez-setup/payload/product-code.txt").read_text().strip(),
         "packages": {"msi": spec(msi, stable_bytes), "exe": spec(wrapper, stable_bytes),

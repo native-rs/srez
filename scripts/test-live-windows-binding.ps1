@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory)][ValidateSet('native','msi')][string]$Family,
     [Parameter(Mandatory)][string]$Candidate,
     [Parameter(Mandatory)][string]$Probe,
-    [ValidateSet('clean','upgrade-current')][string]$Scenario='clean'
+    [ValidateSet('clean','upgrade-current','upgrade-previous')][string]$Scenario='clean'
 )
 $ErrorActionPreference='Stop'
 if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable Windows fixture only'}
@@ -127,15 +127,20 @@ function Install-Package([string]$Package) {
     if(!(Test-Path $exe -PathType Leaf)){throw 'Installer did not place its executable'}
 }
 try {
-    $upgrading=$Scenario -eq 'upgrade-current'
+    $upgrading=$Scenario -ne 'clean'
     if ($upgrading) {
-        $asset=if ($native) {'Srez-Preview-Setup-0.1.25-x64.exe'} else {'Srez-0.1.25-x64.msi'}
-        $hash=if ($native) {'22c6bd08f4126dc5ebfb48a1509062ca7e8a325c345c0640dd0ac59f24b4f672'} else {'38c6dc7be1f3d4de1e5e9de4185d1ba7a4c5a8ff4321fa25014fa9c765521fb4'}
+        $asset=if ($native) {'Srez-Preview-Setup-0.1.26-x64.exe'} else {'Srez-0.1.26-x64.msi'}
+        $hash=if ($native) {'0c13849d57fc374f4abb91d6716a009c241fb4003eea8e1f3bb312b12c4d5ace'} else {'ad61559dc32fdf8e8f1dacb16ba67829a645feb25090508135a0162af23d7028'}
+        $from=if($Scenario -like 'upgrade-previous*'){'0.1.25'}else{'0.1.26'}
+        if ($from -eq '0.1.25') {
+            $asset=$asset.Replace('0.1.26','0.1.25')
+            $hash=if ($native) {'22c6bd08f4126dc5ebfb48a1509062ca7e8a325c345c0640dd0ac59f24b4f672'} elseif ($Family -eq 'exe') {'803c8c181f8e02de2efaa926ab334f90fe090b473faddda530b160d49e3ce48a'} else {'38c6dc7be1f3d4de1e5e9de4185d1ba7a4c5a8ff4321fa25014fa9c765521fb4'}
+        }
         $old=Join-Path $env:RUNNER_TEMP $asset
-        Invoke-WebRequest "https://github.com/native-rs/srez/releases/download/v0.1.25/$asset" -OutFile $old -TimeoutSec 90
-        if ((Get-FileHash $old -Algorithm SHA256).Hash -ine $hash) {throw 'Wrong public 0.1.25 setup'}
+        Invoke-WebRequest "https://github.com/native-rs/srez/releases/download/v$from/$asset" -OutFile $old -TimeoutSec 90
+        if ((Get-FileHash $old -Algorithm SHA256).Hash -ine $hash) {throw 'Wrong public 0.1.26 setup'}
         Install-Package $old
-        if ((Get-Item $exe).VersionInfo.ProductVersion -ne '0.1.25') {throw 'Expected an actual 0.1.25 installation'}
+        if ((Get-Item $exe).VersionInfo.ProductVersion -ne $from) {throw 'Expected an actual 0.1.26 installation'}
         Settings
         Ensure-Choice $true
         Quit-Srez
