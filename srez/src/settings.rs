@@ -1,3 +1,7 @@
+#[path = "settings_look.rs"]
+mod look;
+#[cfg(windows)]
+pub(crate) use look::refresh as refresh_look;
 use crate::config::{Config, Hotkey, Mode};
 use srez_ui::{Align, Area, Canvas, Weight};
 use std::sync::OnceLock;
@@ -294,8 +298,10 @@ fn binding(key: Option<Hotkey>, listen: bool) -> String {
 /// The focusable unit for setting rows is the entire clickable row, not just
 /// its switch glyph. Keyboard focus is painted last and never changes layout.
 pub fn render_focused(view: &View<'_>, w: u32, h: u32, focus: Option<Area>) -> Option<Pixmap> {
-    let mut surface = Canvas::new(w, h, WIDTH, HEIGHT)?;
-    let colors = surface.palette;
+    let look = look::current();
+    let colors = look.canvas;
+    let mut surface = Canvas::with_background(w, h, WIDTH, HEIGHT, colors.paper)?;
+    surface.palette = colors;
     let hovered = |control| view.hover == Some(control);
     static LIGHT: OnceLock<Pixmap> = OnceLock::new();
     static DARK: OnceLock<Pixmap> = OnceLock::new();
@@ -459,7 +465,7 @@ pub fn render_focused(view: &View<'_>, w: u32, h: u32, focus: Option<Area>) -> O
         false,
     );
     if let Some(Area(x, y, w, h)) = focus {
-        let theme = if colors.paper == srez_ui::DARK.paper { native_ui::Theme::DARK } else { native_ui::Theme::LIGHT };
+        let theme = look.theme;
         let stroke = i32::from(theme.metrics.focus_width);
         // One DIP clear of the border. The stroke lies on either side of its path.
         let inset = 1 + (stroke + 1) / 2;
@@ -475,9 +481,10 @@ pub fn render_focused(view: &View<'_>, w: u32, h: u32, focus: Option<Area>) -> O
 /// Rasterize the same Design switch model used by the SDK GPUI control,
 /// without loading GPUI or changing the Settings hit area or Windows focus.
 fn draw_switch(surface: &mut Canvas, row: Area, active: bool, hover: bool) {
-    use native_ui::{Control as SdkControl, Interaction, Rgb, Theme};
+    use native_ui::{Control as SdkControl, Interaction, Rgb};
     let paper = surface.palette.paper;
-    let theme = if paper == srez_ui::DARK.paper { Theme::DARK } else { Theme::LIGHT };
+    let look = look::current();
+    let theme = look.theme;
     let paint = theme.paint(
         SdkControl::Switch,
         Interaction { selected: active, hovered: hover, ..Interaction::default() },
@@ -500,7 +507,7 @@ fn draw_switch(surface: &mut Canvas, row: Area, active: bool, hover: bool) {
         paint.border.map(Rgb::components),
     );
     let thumb_x = if active { right - inset - thumb } else { left + inset };
-    let color = if active { theme.colors.ink } else { theme.colors.muted };
+    let color = if active { look.selection_text } else { theme.colors.muted };
     surface.rounded(Area(thumb_x, center, thumb, thumb), thumb as f32 / 2., color.components(), None);
 }
 
@@ -530,7 +537,7 @@ fn choice(surface: &mut Canvas, area: Area, label: &str, active: bool, hover: bo
         label,
         12.,
         if active { Weight::Demi } else { Weight::Medium },
-        colors.ink,
+        if active { look::current().selection_text.components() } else { colors.ink },
         Align::Center,
     );
 }
