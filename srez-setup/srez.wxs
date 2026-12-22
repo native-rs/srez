@@ -4,6 +4,7 @@
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" />
     <Media Id="1" Cabinet="srez.cab" EmbedCab="yes" />
     <Icon Id="SrezIcon.exe" SourceFile="assets/setup.ico"/>
+    <Binary Id="UnregisterMarkerExe" SourceFile="payload/srez-unregister.exe" />
     <Property Id="ARPPRODUCTICON" Value="SrezIcon.exe" />
     <Property Id="ARPNOMODIFY" Value="1" />
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />

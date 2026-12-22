@@ -20,6 +20,8 @@ msibuild payload/srez.msi -i _ForceCodepage.idt -i Shortcut.idt \
   -q "INSERT INTO InstallExecuteSequence (Action, Sequence) VALUES ('CreateShortcuts', 4500)" \
   -q "INSERT INTO CustomAction (Action, Type, Source, Target) VALUES ('RestoreNativeSnipping', 1106, 'AppExe', '--remove-snipping-policy')" \
   -q "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES ('RestoreNativeSnipping', 'REMOVE = \"ALL\" AND NOT UPGRADINGPRODUCTCODE', 3400)" \
+  -q "INSERT INTO CustomAction (Action, Type, Source, Target) VALUES ('CommitUnregisterMarker', 1538, 'UnregisterMarkerExe', '\"[INSTALLFOLDER]Srez.exe\"')" \
+  -q "INSERT INTO InstallExecuteSequence (Action, Condition, Sequence) VALUES ('CommitUnregisterMarker', 'REMOVE = \"ALL\" AND NOT UPGRADINGPRODUCTCODE', 3410)" \
   -q "UPDATE File SET Version = '$version.0' WHERE File = 'AppExe'" \
   -q "INSERT INTO RemoveFile (FileKey, Component_, FileName, DirProperty, InstallMode) VALUES ('OldStartLink', 'StartLinkComponent', 'Srez.lnk', 'ProgramMenuFolder', 1)" \
   -q "INSERT INTO RemoveFile (FileKey, Component_, FileName, DirProperty, InstallMode) VALUES ('OldDesktopLink', 'DesktopLinkComponent', 'Srez.lnk', 'DesktopFolder', 1)" \

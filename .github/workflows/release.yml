@@ -384,8 +384,36 @@ jobs:
           path: binding-evidence/
           if-no-files-found: error
 
+  installed-marker-lifecycle:
+    needs: test-install
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {family: native, artifact: preview-setup, file: "Srez-Preview*.exe"}
+          - {family: msi, artifact: srez-windows, file: "Srez-*.msi"}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: candidate
+      - name: Check owned, foreign, missing records and MSI rollback
+        shell: pwsh
+        env:
+          FAMILY: ${{ matrix.family }}
+          PATTERN: ${{ matrix.file }}
+        run: |
+          $files=@(Get-ChildItem candidate -Filter $env:PATTERN -File)
+          if($files.Count -ne 1){throw "Expected exactly one $env:FAMILY installer"}
+          ./scripts/test-marker-lifecycle.ps1 -Family $env:FAMILY -Installer $files[0].FullName
+
   publish:
-    needs: [build, test-install, installed-preview, settings-focus, selection-feedback, shortcut-lifecycle, installed-binding]
+    needs: [build, test-install, installed-preview, settings-focus, selection-feedback, shortcut-lifecycle, installed-binding, installed-marker-lifecycle]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

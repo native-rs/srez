@@ -15,6 +15,8 @@ mod integration;
 #[cfg(windows)]
 mod native;
 mod palette;
+#[cfg(windows)]
+mod registration;
 mod scroll;
 mod selection;
 mod settings;
@@ -30,6 +32,11 @@ mod video;
 fn main() {
     #[cfg(windows)]
     {
+        if std::env::args_os().nth(1).is_some_and(|s| s == "--native-unregister") {
+            std::process::exit(i32::from(
+                std::env::current_exe().and_then(|owner| registration::unregister(&owner)).is_err()
+            ));
+        }
         if std::env::args_os()
             .nth(1)
             .is_some_and(|s| s == "--native-register")
