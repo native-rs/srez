@@ -722,6 +722,7 @@ fn refresh_core_theme() {
         Theme::Light => srez_ui::set_dark_mode(false),
         Theme::Dark => srez_ui::set_dark_mode(true),
     }
+    crate::settings::refresh_look();
 }
 
 fn startup_registered() -> bool {
@@ -1051,7 +1052,7 @@ impl App {
                 }
                 Some(0)
             }
-            WM_SETTINGCHANGE | WM_THEMECHANGED if hwnd == self.settings => {
+            WM_SETTINGCHANGE | WM_THEMECHANGED | WM_SYSCOLORCHANGE if hwnd == self.settings => {
                 refresh_core_theme();
                 invalidate(hwnd);
                 Some(0)

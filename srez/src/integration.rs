@@ -10,7 +10,7 @@ pub(crate) fn register() {
 }
 
 pub(crate) fn requested() -> Option<bool> {
-    native_integration_contracts::runtime::Catalog::current()
+    native_contracts::runtime::Catalog::current()
         .ok()?
         .read_integration_enabled("native.srez")
         .ok()

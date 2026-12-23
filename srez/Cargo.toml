@@ -1,13 +1,13 @@
 [package]
 name = "srez"
-version = "0.1.26"
+version = "0.1.27"
 edition = "2024"
 default-run = "srez"
 rust-version = "1.100"
 
 [dependencies]
-native-ui = { git = "https://github.com/native-rs/sdk", rev = "a8fdbf43fd90306c808fd80a883fa5bf70633e84", default-features = false }
-native-contracts = { git = "https://github.com/native-rs/sdk", rev = "a8fdbf43fd90306c808fd80a883fa5bf70633e84" }
+native-ui = { git = "https://github.com/native-rs/sdk", rev = "67d01a2783b73f288c7a04e0262c3ce936ded147", default-features = false }
+native-contracts = { git = "https://github.com/native-rs/sdk", rev = "67d01a2783b73f288c7a04e0262c3ce936ded147" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 png = "0.17"
@@ -15,9 +15,8 @@ tiny-skia = "0.11"
 srez-ui = { path = "../srez-ui" }
 
 [target.'cfg(windows)'.dependencies]
-native-bridge = { git = "https://github.com/native-rs/bridge", rev = "9e259f8dda250699f5ff937f9549b802e9d83e2e" }
-native-integration-contracts = { package = "native-contracts", git = "https://github.com/native-rs/sdk", rev = "20a032efec294e3efb025d9d46b6d5470c52b8b6" }
-native-window-chrome = { git = "https://github.com/native-rs/sdk", rev = "a8fdbf43fd90306c808fd80a883fa5bf70633e84" }
+native-bridge = { git = "https://github.com/native-rs/bridge", rev = "80cc2c43728a94cc52830760ac437de21b75ff17" }
+native-window-chrome = { git = "https://github.com/native-rs/sdk", rev = "67d01a2783b73f288c7a04e0262c3ce936ded147" }
 sha2 = "0.10"
 windows = { version = "0.61", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_Performance"] }
 windows-sys = { version = "0.61", features = [
@@ -34,3 +33,6 @@ codegen-units = 1
 
 [features]
 hub-preview = []
+
+[patch."https://github.com/native-rs/bridge"]
+native-contracts = {git="https://github.com/native-rs/sdk",rev="67d01a2783b73f288c7a04e0262c3ce936ded147"}

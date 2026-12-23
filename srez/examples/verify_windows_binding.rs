@@ -2,7 +2,7 @@
 #[cfg(windows)]
 fn main() {
     use native_bridge::integration_binding::{Owner, synchronize};
-    use native_integration_contracts::runtime::Catalog;
+    use native_contracts::runtime::Catalog;
     let mut args = std::env::args_os().skip(1);
     let command = args.next().expect("persist, or check without writing");
     let path = args.next().expect("exact installed executable");
