@@ -18,6 +18,13 @@ public static class NativeColourProbe {
  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h,ref Point p);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
+ [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
+ [DllImport("dwmapi.dll")] public static extern int DwmFlush();
+ public static bool OwnsPoint(IntPtr root,int x,int y) {
+   var hit=WindowFromPoint(new Point { X=x, Y=y });
+   return hit!=IntPtr.Zero && (hit==root || GetAncestor(hit,2)==root);
+ }
  [DllImport("user32.dll")] public static extern uint GetSysColor(int i);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool SystemParametersInfoW(uint a,uint p,ref HC hc,uint f);
  public static HC Read() {var h=new HC();h.cb=(uint)Marshal.SizeOf(h);if(!SystemParametersInfoW(66,h.cb,ref h,0))throw new Exception("SPI_GET failed");return h; }
@@ -61,18 +68,38 @@ function Show-Real([string]$colour,[bool]$hc,[string]$label){
         else { $x=[int]($r.R*246/608);$y=[int]($r.B*226/440);$w=[int]($r.R*335/608);$ht=[int]($r.B*32/440) }
         $im=[Drawing.Bitmap]::new($w,$ht);$g=[Drawing.Graphics]::FromImage($im)
         try{
-            $g.CopyFromScreen($pt.X+$x,$pt.Y+$y,0,0,$im.Size)
+            # An HC theme switch is asynchronous. "Please wait" can cover the client even
+            # after SPI_GETHIGHCONTRAST changes and SetForegroundWindow succeeds.
+            $until=[DateTime]::UtcNow.AddSeconds(35);$frames=0;$attempts=0;$occluded=0
+            $left=$pt.X+$x;$top=$pt.Y+$y
+            do {
+                $attempts++
+                if([NativeColourProbe]::GetForegroundWindow() -ne $h){[void][NativeColourProbe]::SetForegroundWindow($h)}
+                [void][NativeColourProbe]::DwmFlush()
+                $owned=([NativeColourProbe]::GetForegroundWindow() -eq $h)
+                foreach($cx in @(2,([int]($w/2)),($w-3))){
+                    foreach($cy in @(2,([int]($ht/2)),($ht-3))){
+                        if(![NativeColourProbe]::OwnsPoint($h,($left+$cx),($top+$cy))){$owned=$false}
+                    }
+                }
+                $g.CopyFromScreen($left,$top,0,0,$im.Size)
+                $expected=if($hc){@([NativeColourProbe]::RGB([NativeColourProbe]::GetSysColor(13)))}
+                    elseif($colour -eq 'rose'){@(0xd3c4c7,0x54474a)}else{@(0xbfcccc,0x414f4e)}
+                $otherPaint=if($colour -eq 'rose'){@(0xbfcccc,0x414f4e)}else{@(0xd3c4c7,0x54474a)}
+                $hits=0;$wrong=0
+                for($cy=0;$cy -lt $ht;$cy++){for($cx=0;$cx -lt $w;$cx++){
+                    $n=$im.GetPixel($cx,$cy).ToArgb() -band 0xffffff
+                    if($n -in $expected){$hits++};if($n -in $otherPaint -and $n -notin $expected){$wrong++}
+                }}
+                if(!$owned){$occluded++}
+                if($owned -and $hits -ge 48 -and $wrong -le 3){$frames++}else{$frames=0}
+                if($frames -ge 2){break}
+                if($attempts -eq 1){$im.Save((Join-Path $e "$label-first.png"),[Drawing.Imaging.ImageFormat]::Png)}
+                Start-Sleep -Milliseconds 180
+            } while([DateTime]::UtcNow -lt $until -and !$p.HasExited)
             $im.Save((Join-Path $e "$label.png"),[Drawing.Imaging.ImageFormat]::Png)
-            $expected=if($hc){@([NativeColourProbe]::RGB([NativeColourProbe]::GetSysColor(13)))}
-                elseif($colour -eq 'rose'){@(0xd3c4c7,0x54474a)}else{@(0xbfcccc,0x414f4e)}
-            $otherPaint=if($colour -eq 'rose'){@(0xbfcccc,0x414f4e)}else{@(0xd3c4c7,0x54474a)}
-            $hits=0;$wrong=0
-            for($cy=0;$cy -lt $ht;$cy++){for($cx=0;$cx -lt $w;$cx++){
-                $n=$im.GetPixel($cx,$cy).ToArgb() -band 0xffffff
-                if($n -in $expected){$hits++};if($n -in $otherPaint -and $n -notin $expected){$wrong++}
-            }}
-            if($hits -lt 48 -or $wrong -gt 3){throw "$app $label lacks the correct selected colour: matching=$hits wrong=$wrong"}
-            $receipt.Add([ordered]@{sample=$label;stored=$colour;system_contrast=$hc;selected_pixels=$hits;other_pixels=$wrong;client_width=$r.R;client_height=$r.B})
+            if($frames -lt 2){throw "$app $label lacks two visible selected-colour frames: matching=$hits wrong=$wrong owned=$owned attempts=$attempts occluded=$occluded"}
+            $receipt.Add([ordered]@{sample=$label;stored=$colour;system_contrast=$hc;selected_pixels=$hits;other_pixels=$wrong;client_width=$r.R;client_height=$r.B;owned_frames=$frames;attempts=$attempts;occluded=$occluded})
         } finally {$g.Dispose();$im.Dispose()}
     }finally{
         if(!$p.HasExited){ if($app -eq 'run'){[void]$p.CloseMainWindow()}; if(!$p.WaitForExit(700)){$p.Kill();[void]$p.WaitForExit(4500)} };$p.Dispose()
