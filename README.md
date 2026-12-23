@@ -35,9 +35,9 @@
 
 ## Интерфейс native.
 
-![Настройки установленного Среза 0.1.26: вкладка «Запись», фокус на «30 FPS»](docs/ui/v0.1.26/settings.png)
+[![Настройки установленного Среза 0.1.27: вкладка «Запись», фокус на «30 FPS»](https://raw.githubusercontent.com/native-rs/design/93169535fddf98289bbaafb582229ff329205941/docs/screens/releases/srez-0.1.27-settings.png)](https://github.com/native-rs/design/blob/93169535fddf98289bbaafb582229ff329205941/docs/screens/releases/srez-0.1.27-settings.png)
 
-**Кадр 0.1.26.** Настройки открыты с клавиатуры после обновления через native-установщик на Windows Server 2025 x64. [Выпуск](https://github.com/native-rs/srez/releases/tag/v0.1.26) · [Исходные кадры проверки](https://github.com/native-rs/srez/actions/runs/50635189465/artifacts/17369768178). Скруглённая рамка показывает клавиатурный фокус, а не наведение. Отдельно проверены [светлая](https://github.com/native-rs/srez/actions/runs/50635189465/artifacts/17369717754) и [тёмная](https://github.com/native-rs/srez/actions/runs/50635189465/artifacts/17369354343) темы. Этот кадр показывает настройки, а не редактор и не установщик.
+**Кадр 0.1.27.** Настройки открыты с клавиатуры после обновления с 0.1.21 через native-установщик на Windows Server 2025 x64. [Выпуск](https://github.com/native-rs/srez/releases/tag/v0.1.27) · [Проверка установленного окна](https://github.com/native-rs/srez/actions/runs/51348275291/job/158640430188) · [Источник кадра и контрольные суммы](https://github.com/native-rs/design/blob/93169535fddf98289bbaafb582229ff329205941/docs/screens/releases/2026-12-23.md). Скруглённая рамка показывает клавиатурный фокус, а не наведение. Этот кадр показывает настройки, а не редактор и не установщик. [Кадр 0.1.26](docs/ui/v0.1.26/settings.png) оставлен в архиве. [Общая галерея](https://github.com/native-rs/design/blob/main/docs/released-ui.md#srez).
 
 В Hub можно выбрать системную, светлую или тёмную тему.
 
@@ -69,4 +69,4 @@
 
 Знак Design для трея, настроек и мастера установки в обеих темах собирает [scripts/render-srez-mark.py](scripts/render-srez-mark.py).
 
-В [Срезе 0.1.26](https://github.com/native-rs/srez/blob/v0.1.26/srez/Cargo.toml) настройки используют общие элементы SDK, а захват и разметка рисуются самим Срезом. Палитры Среза и Setup берём из [Design](https://github.com/native-rs/design). Рядом с файлом цветов должен лежать `desktop.v1.json` с размерами панелей захвата в DIP. Синхронизация проверяет, что кнопка с отступами помещается по высоте. При обновлении токенов выполни `python scripts/sync-palette.py ../design/tokens/native-ui.v2.json`. Для проверки добавь `--check`. Сборка использует готовый файл `srez-ui/src/palette.rs`. Цвета снимков и инструментов рисования не зависят от темы.
+В [Срезе 0.1.27](https://github.com/native-rs/srez/blob/v0.1.27/srez/Cargo.toml) настройки используют общие элементы SDK, а захват и разметка рисуются самим Срезом. Палитры Среза и Setup берём из [Design](https://github.com/native-rs/design). Рядом с файлом цветов должен лежать `desktop.v1.json` с размерами панелей захвата в DIP. Синхронизация проверяет, что кнопка с отступами помещается по высоте. При обновлении токенов выполни `python scripts/sync-palette.py ../design/tokens/native-ui.v2.json`. Для проверки добавь `--check`. Сборка использует готовый файл `srez-ui/src/palette.rs`. Цвета снимков и инструментов рисования не зависят от темы.
