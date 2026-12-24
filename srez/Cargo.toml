@@ -1,6 +1,6 @@
 [package]
 name = "srez"
-version = "0.1.28"
+version = "0.1.29"
 edition = "2024"
 default-run = "srez"
 rust-version = "1.100"

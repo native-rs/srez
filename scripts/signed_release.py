@@ -25,7 +25,7 @@ MANIFEST = "native.binding-release.v1.json"
 BUNDLE = "native.binding-release.v1.sigstore.json"
 # This literal is set to the coordinated, reviewed immutable SDK workflow commit
 # before the draft PR runs. Do not accept caller-controlled signer identities.
-SIGNER = "48f29ae027f224ca64ccfeb9c1a4fb0f5069ac35"
+SIGNER = "737319486cf80576c546bd240715ebd560b05f97"
 WORKFLOW = ".github/workflows/release-binding-attest.yml"
 HEX40 = re.compile(r"[0-9a-f]{40}\Z")
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")

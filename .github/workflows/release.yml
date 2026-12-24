@@ -472,7 +472,7 @@ jobs:
       actions: read
       id-token: write
       attestations: write
-    uses: native-rs/sdk/.github/workflows/release-binding-attest.yml@48f29ae027f224ca64ccfeb9c1a4fb0f5069ac35
+    uses: native-rs/sdk/.github/workflows/release-binding-attest.yml@737319486cf80576c546bd240715ebd560b05f97
 
   finalize-signed-release:
     needs: [publish, binding-manifest]
