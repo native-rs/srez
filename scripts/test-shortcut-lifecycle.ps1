@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][ValidateSet('native','msi','exe')][string]$Family,
-    [Parameter(Mandatory)][ValidateSet('fresh','fresh-opt-in-wizard','upgrade-on','upgrade-off','upgrade-previous-on','upgrade-previous-off')][string]$Scenario,
+    [Parameter(Mandatory)][ValidateSet('fresh','fresh-opt-in-wizard','upgrade-on','upgrade-off','upgrade-previous-on','upgrade-previous-off','upgrade-latest-on','upgrade-latest-off')][string]$Scenario,
     [Parameter(Mandatory)][string]$Candidate
 )
 $ErrorActionPreference='Stop'
@@ -183,10 +183,14 @@ try {
     if($upgrade){
         $asset=if ($native) {'Srez-Preview-Setup-0.1.26-x64.exe'} elseif($wrapper) {'SrezSetup-0.1.26-x64.exe'} else {'Srez-0.1.26-x64.msi'}
         $hash=if ($native) {'0c13849d57fc374f4abb91d6716a009c241fb4003eea8e1f3bb312b12c4d5ace'} elseif($wrapper) {'154aa8644c3d8553513d3f27399a7fb72c97acc8a51dff8d14b8e70259746f45'} else {'ad61559dc32fdf8e8f1dacb16ba67829a645feb25090508135a0162af23d7028'}
-        $from=if($Scenario -like 'upgrade-previous*'){'0.1.25'}else{'0.1.26'}
+        $from=if($Scenario -like 'upgrade-latest*'){'0.1.27'}elseif($Scenario -like 'upgrade-previous*'){'0.1.25'}else{'0.1.26'}
         if ($from -eq '0.1.25') {
             $asset=$asset.Replace('0.1.26','0.1.25')
             $hash=if ($native) {'22c6bd08f4126dc5ebfb48a1509062ca7e8a325c345c0640dd0ac59f24b4f672'} elseif ($Family -eq 'exe') {'803c8c181f8e02de2efaa926ab334f90fe090b473faddda530b160d49e3ce48a'} else {'38c6dc7be1f3d4de1e5e9de4185d1ba7a4c5a8ff4321fa25014fa9c765521fb4'}
+        }
+        if ($from -eq '0.1.27') {
+            $asset=$asset.Replace('0.1.26','0.1.27')
+            $hash=if ($native) {'23ea6a6d43a7af2a128aecda111149f4c2a29278e81ed5ce48638156e1e60abe'} elseif ($Family -eq 'exe') {'0d667cf5de80ab820f81f3c839abbbddca3bdf38c5c425ee61ec2cdc9c7a98b7'} else {'443b083ca4b6b3ce78c9612c4a86014c0de3aaa2539a3aaf9d034e4750a50745'}
         }
         $old=Join-Path $env:RUNNER_TEMP $asset
         Invoke-WebRequest "https://github.com/native-rs/srez/releases/download/v$from/$asset" -OutFile $old

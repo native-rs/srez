@@ -9,6 +9,17 @@ cd "$(dirname "$0")/.."
 version="$(cat release-version)"
 [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
 tag="v$version"
+# All new versions from 0.1.28 onward require the signed-manifest transaction.
+# Never let a manual build or the legacy stage path bypass the signature gate.
+signed=false
+IFS=. read -r major minor patch <<< "$version"
+if (( major > 0 || minor > 1 || (minor == 1 && patch >= 28) )); then
+    signed=true
+    [[ "${GITHUB_EVENT_NAME:?}" == push && "$GITHUB_REPOSITORY_ID" == 1491166455 && "${GITHUB_REPOSITORY_OWNER_ID:?}" == 367345899 ]]
+    [[ "${GITHUB_RUN_ATTEMPT:?}" =~ ^[1-9][0-9]*$ ]]
+    test -n "${GITHUB_OUTPUT:?}"
+    echo 'draft_ready=false' >> "$GITHUB_OUTPUT"
+fi
 notes="$PWD/release-notes/$tag.md"
 test -s "$notes"
 grep -Eq '^[-*] [^[:space:]]' "$notes"
@@ -35,15 +46,16 @@ fetch_artifact() {
     printf '%s  %s\n' "$digest" "$work/$name.zip" | sha256sum -c
 }
 
-fetch_artifact "${STABLE_ARTIFACT_ID:?}" "${STABLE_ARTIFACT_DIGEST:?}" srez-windows
-fetch_artifact "${PREVIEW_ARTIFACT_ID:?}" "${PREVIEW_ARTIFACT_DIGEST:?}" preview-setup
+fetch_artifact "${STABLE_ARTIFACT_ID:?}" "${STABLE_ARTIFACT_DIGEST:?}" "srez-windows-attempt-${GITHUB_RUN_ATTEMPT:?}"
+fetch_artifact "${PREVIEW_ARTIFACT_ID:?}" "${PREVIEW_ARTIFACT_DIGEST:?}" "preview-setup-attempt-${GITHUB_RUN_ATTEMPT:?}"
 cd "$work"
 python3 - "$stable_msi" "$stable_exe" "$preview_exe" <<'PY'
 import sys
+import os
 import zipfile
 
 stable_msi, stable_exe, preview_exe = sys.argv[1:]
-for archive, expected in (("srez-windows.zip", [stable_msi, stable_exe]), ("preview-setup.zip", [preview_exe])):
+for archive, expected in ((f"srez-windows-attempt-{os.environ['GITHUB_RUN_ATTEMPT']}.zip", [stable_msi, stable_exe]), (f"preview-setup-attempt-{os.environ['GITHUB_RUN_ATTEMPT']}.zip", [preview_exe])):
     with zipfile.ZipFile(archive) as source:
         if sorted(source.namelist()) != sorted(expected):
             raise SystemExit(f"Unexpected files in {archive}")
@@ -130,7 +142,11 @@ verify_published_ancestor() {
     release_id="${release_url#https://api.github.com/repos/$repository/releases/}"
     [[ "$release_id" =~ ^[0-9]+$ ]]
     gh api "repos/$repository/releases/$release_id/assets?per_page=100" > existing-assets.json
-    python3 - "${files[@]}" <<'PYASSET'
+    expected_published=("${files[@]}")
+    if [[ "$signed" == true ]]; then
+        expected_published+=(native.binding-release.v1.json native.binding-release.v1.sigstore.json)
+    fi
+    python3 - "${expected_published[@]}" <<'PYASSET'
 import json
 import pathlib
 import re
@@ -155,6 +171,20 @@ PYASSET
 }
 
 main_unchanged
+if [[ "$signed" == true ]]; then
+    # Refuse to create an older draft/tag after another version became Latest.
+    gh api "repos/$repository/releases/latest" > preflight-latest.json
+    python3 - "$tag" <<'PYLATEST'
+import json,re,sys
+d=json.load(open("preflight-latest.json"))
+def version(tag):
+    m=re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)",tag)
+    if not m: raise SystemExit("Unexpected Latest release tag")
+    return tuple(map(int,m.groups()))
+if d["draft"] is not False or d["prerelease"] is not False or version(d["tag_name"]) > version(sys.argv[1]):
+    raise SystemExit("Latest changed or would be downgraded")
+PYLATEST
+fi
 # .26 is the only release coordinated with a migration of Hub's version-specific pins.
 # Never stage from a manual/PR rebuild; keep already-published maintenance checks intact.
 if [[ "$tag" == v0.1.26 ]]; then
@@ -198,7 +228,17 @@ else
 fi
 
 if ! gh release view "$tag" --repo "$repository" --json apiUrl,isDraft,isPrerelease > release.json; then
-    gh release create "$tag" --repo "$repository" --verify-tag --draft --title "Srez $version" --notes-file "$notes"
+    if [[ "$signed" == true ]]; then
+        # The exact tag already exists; explicitly bind the draft target to the
+        # tested SHA as well. A named-branch target is not accepted by the signer.
+        gh api --method POST "repos/$repository/releases" -f tag_name="$tag" \
+            -f target_commitish="$GITHUB_SHA" -f name="Srez $version" \
+            -F draft=true -F prerelease=false -f "body=$(cat "$notes")" > created-release.json
+        jq -e --arg sha "$GITHUB_SHA" --arg tag "$tag" \
+            '.draft and (.prerelease|not) and .tag_name==$tag and .target_commitish==$sha' created-release.json
+    else
+        gh release create "$tag" --repo "$repository" --verify-tag --draft --title "Srez $version" --notes-file "$notes"
+    fi
     gh release view "$tag" --repo "$repository" --json apiUrl,isDraft,isPrerelease > release.json
 fi
 # An old Preview release keeps its tag, assets and notes untouched. This
@@ -246,6 +286,16 @@ if [[ "$draft" == true ]]; then
     verify_tag
     if [[ "$tag" == v0.1.26 ]]; then
         python3 "$GITHUB_WORKSPACE/scripts/srez026_stage.py" record "$release_id" "$work"
+        exit 0
+    fi
+    if [[ "$signed" == true ]]; then
+        # No promotion here. Capture exact six staged asset identities, not
+        # an executable; the later isolated finalizer rechecks each identity.
+        gh api "$release_api" > draft-state.json
+        gh api "repos/$repository/releases/latest" > previous-latest.json
+        python3 "$GITHUB_WORKSPACE/scripts/signed_release.py" stage \
+            draft-state.json previous-latest.json assets.json "$notes"
+        echo "Staged $tag (ID $release_id); publication requires a verified signed manifest."
         exit 0
     fi
     gh release edit "$tag" --repo "$repository" --verify-tag --draft=false --latest

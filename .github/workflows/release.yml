@@ -37,22 +37,23 @@ jobs:
         run: |
           bash -n scripts/publish-release.sh
           python3 scripts/test_srez026_stage.py
+          python3 scripts/test_signed_release.py
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends msitools wixl nasm
       - run: ./scripts/build-release.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: binding-build-srez
+          name: binding-build-srez-attempt-${{ github.run_attempt }}
           path: binding-build/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: preview-files
+          name: preview-files-attempt-${{ github.run_attempt }}
           path: preview-files/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         id: stable
         with:
-          name: srez-windows
+          name: srez-windows-attempt-${{ github.run_attempt }}
           path: dist/
           if-no-files-found: error
   test-install:
@@ -66,7 +67,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: srez-windows
+          name: srez-windows-attempt-${{ github.run_attempt }}
           path: dist/
       - name: Проверить установку в обычной учётной записи
         env:
@@ -105,7 +106,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/download-artifact@v4
         with:
-          name: preview-files
+          name: preview-files-attempt-${{ github.run_attempt }}
           path: preview-files/
       - name: Get the native. installer
         id: setup-tool
@@ -156,13 +157,13 @@ jobs:
           if ((Test-Path "$dir\Srez.exe") -or (Test-Path $key) -or !(Test-Path "$dir\user.txt")) { throw 'uninstall failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: binding-native-setup-identity
+          name: binding-native-setup-identity-attempt-${{ github.run_attempt }}
           path: binding-native/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         id: preview
         with:
-          name: preview-setup
+          name: preview-setup-attempt-${{ github.run_attempt }}
           path: preview/Srez-Preview-Setup-*-x64.exe
           if-no-files-found: error
 
@@ -177,7 +178,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: preview-setup
+          name: preview-setup-attempt-${{ github.run_attempt }}
           path: candidate
       - name: Обновить опубликованный Срез через установщик Hub; открыть реальные настройки с клавиатуры
         shell: pwsh
@@ -235,7 +236,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: preview-setup
+          name: preview-setup-attempt-${{ github.run_attempt }}
           path: candidate
       - name: Compare release and candidate via installed Settings, on the same desktop
         shell: pwsh
@@ -257,7 +258,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: srez-windows
+          name: srez-windows-attempt-${{ github.run_attempt }}
           path: candidate
       - name: Открыть захват внешней командой; измерить видимую реакцию при перетаскивании
         shell: pwsh
@@ -289,7 +290,7 @@ jobs:
       fail-fast: false
       matrix:
         family: [native, msi, exe]
-        scenario: [fresh, upgrade-on, upgrade-off]
+        scenario: [fresh, upgrade-on, upgrade-off, upgrade-latest-on, upgrade-latest-off]
         include:
           - {family: exe, scenario: fresh-opt-in-wizard}
           - {family: native, scenario: upgrade-previous-on}
@@ -305,21 +306,21 @@ jobs:
       - uses: actions/download-artifact@v4
         if: matrix.family == 'native'
         with:
-          name: preview-setup
+          name: preview-setup-attempt-${{ github.run_attempt }}
           path: candidate
       - uses: actions/download-artifact@v4
         if: matrix.family != 'native'
         with:
-          name: srez-windows
+          name: srez-windows-attempt-${{ github.run_attempt }}
           path: candidate
       - uses: actions/download-artifact@v4
         with:
-          name: binding-build-srez
+          name: binding-build-srez-attempt-${{ github.run_attempt }}
           path: binding-build/
       - uses: actions/download-artifact@v4
         if: matrix.family == 'native'
         with:
-          name: binding-native-setup-identity
+          name: binding-native-setup-identity-attempt-${{ github.run_attempt }}
           path: binding-native/
       - name: Verify the installed shortcut preference and absence of policy writes
         env:
@@ -357,7 +358,7 @@ jobs:
       fail-fast: false
       matrix:
         family: [native, msi]
-        scenario: [clean, upgrade-current, upgrade-previous]
+        scenario: [clean, upgrade-current, upgrade-previous, upgrade-latest]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -365,21 +366,21 @@ jobs:
       - uses: actions/download-artifact@v4
         if: matrix.family == 'native'
         with:
-          name: preview-setup
+          name: preview-setup-attempt-${{ github.run_attempt }}
           path: candidate
       - uses: actions/download-artifact@v4
         if: matrix.family == 'msi'
         with:
-          name: srez-windows
+          name: srez-windows-attempt-${{ github.run_attempt }}
           path: candidate
       - uses: actions/download-artifact@v4
         with:
-          name: binding-build-srez
+          name: binding-build-srez-attempt-${{ github.run_attempt }}
           path: binding-build/
       - uses: actions/download-artifact@v4
         if: matrix.family == 'native'
         with:
-          name: binding-native-setup-identity
+          name: binding-native-setup-identity-attempt-${{ github.run_attempt }}
           path: binding-native/
       - name: Build exact Bridge sender for installer QA only
         run: cargo build --locked --release --example verify_windows_binding --manifest-path srez/Cargo.toml
@@ -395,7 +396,7 @@ jobs:
           if($LASTEXITCODE){exit $LASTEXITCODE}
       - uses: actions/upload-artifact@v4
         with:
-          name: evidence-srez-${{ matrix.family }}-binding-${{ matrix.scenario }}
+          name: evidence-srez-${{ matrix.family }}-binding-${{ matrix.scenario }}-attempt-${{ github.run_attempt }}
           path: binding-evidence/
           if-no-files-found: error
 
@@ -415,7 +416,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
+          name: ${{ matrix.artifact }}-attempt-${{ github.run_attempt }}
           path: candidate
       - name: Check owned, foreign, missing records and MSI rollback
         shell: pwsh
@@ -429,7 +430,10 @@ jobs:
 
   publish:
     needs: [build, test-install, installed-preview, settings-focus, selection-feedback, shortcut-lifecycle, installed-binding, installed-marker-lifecycle]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.repository == 'native-rs/srez' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    outputs:
+      draft_ready: ${{ steps.stage.outputs.draft_ready }}
+      receipt: ${{ steps.stage.outputs.receipt }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -441,7 +445,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Publish the verified Windows release
+      - name: Stage the verified Windows release
+        id: stage
         env:
           GH_TOKEN: ${{ github.token }}
           STABLE_ARTIFACT_ID: ${{ needs.build.outputs.stable_id }}
@@ -458,3 +463,40 @@ jobs:
           path: srez-0.1.26-held.json
           if-no-files-found: error
           retention-days: 30
+
+  binding-manifest:
+    needs: publish
+    if: github.repository == 'native-rs/srez' && github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.publish.outputs.draft_ready == 'true'
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    uses: native-rs/sdk/.github/workflows/release-binding-attest.yml@3df3680e50e91c3f61827f2e55c6ead278f0f604
+
+  finalize-signed-release:
+    needs: [publish, binding-manifest]
+    if: github.repository == 'native-rs/srez' && github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.publish.outputs.draft_ready == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    concurrency:
+      group: preview-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Independently verify the signed manifest and publish the same draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGED_RECEIPT: ${{ needs.publish.outputs.receipt }}
+          SIGNER_SHA: ${{ needs.binding-manifest.outputs.signer_sha }}
+          SIGNED_ARTIFACT_ID: ${{ needs.binding-manifest.outputs.artifact_id }}
+          SIGNED_ARTIFACT_DIGEST: ${{ needs.binding-manifest.outputs.artifact_digest }}
+          MANIFEST_SHA: ${{ needs.binding-manifest.outputs.manifest_sha }}
+          BUNDLE_SHA: ${{ needs.binding-manifest.outputs.bundle_sha }}
+          ATTESTATION_ID: ${{ needs.binding-manifest.outputs.attestation_id }}
+        run: python3 scripts/signed_release.py finalize
