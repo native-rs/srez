@@ -1,4 +1,4 @@
-# Signed native-setup binding manifest (0.1.28+)
+# Signed native-setup binding manifest (0.1.29+)
 
 This release metadata establishes installer/installed-executable identity for
 a compatible Hub. It is not consent to own Win+Shift+S, and it is not an
@@ -35,7 +35,7 @@ only failed jobs for a signed release; a whole-run retry must deliver fresh
 same-attempt evidence. Missing/expired evidence or a conflicting draft stops
 publication. A failure after a partial upload leaves an unpublished draft
 for maintainer review; it must not be silently clobbered, deleted or retagged.
-Previously published releases remain unchanged. Preserve the exact old and
+Previously published releases remain unchanged. Version 0.1.28 remained an unpublished exact draft after the signer stopped on artifact transport; 0.1.29 is a new transaction, not a retag of that draft. Preserve the exact old and
 new IDs/digests when investigating a failure.
 
 GitHub does not provide an atomic compare-and-swap spanning a release, its
