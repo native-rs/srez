@@ -68,6 +68,34 @@ function Wait-Until([scriptblock]$test,[string]$why) {
     }
     throw $why
 }
+# MSI major upgrades legitimately remove the previous PE before replacing it.
+# Read version in one operation; only an absent path is transient. Permission,
+# malformed-file and other errors are not hidden by this readiness check.
+function Read-WizardInstalledVersion([string]$Path) {
+    try {
+        $item=Get-Item -LiteralPath $Path -ErrorAction Stop
+        if($item -isnot [IO.FileInfo]) {throw "Expected an executable file: $Path"}
+        return $item.VersionInfo.ProductVersion
+    } catch [System.Management.Automation.ItemNotFoundException] {
+        return ''
+    } catch [System.IO.FileNotFoundException] {
+        return ''
+    } catch [System.IO.DirectoryNotFoundException] {
+        return ''
+    }
+}
+# Deterministic readiness checks run in every ordinary EXE wizard lane.
+if($wrapper) {
+    $absent=Join-Path $env:RUNNER_TEMP ("srez-absent-"+[Guid]::NewGuid().ToString("N")+".exe")
+    if((Read-WizardInstalledVersion $absent) -cne '') {throw 'Missing EXE was reported ready'}
+    $nonFileRejected=$false
+    try { $null=Read-WizardInstalledVersion ([IO.Path]::GetTempPath()) }
+    catch {
+        if($_.Exception.Message -notlike 'Expected an executable file:*'){throw}
+        $nonFileRejected=$true
+    }
+    if(!$nonFileRejected){throw 'Version probe swallowed a non-file error'}
+}
 function Save-WizardFailure($Wizard,[string]$Version,[string]$Cause) {
     $out=(New-Item -ItemType Directory -Force wizard-failure).FullName
     try {
@@ -77,7 +105,7 @@ function Save-WizardFailure($Wizard,[string]$Version,[string]$Cause) {
             installer_pid=$Wizard.Id; installer_exited=$Wizard.HasExited;
             installer_caption=if(!$Wizard.HasExited){$Wizard.MainWindowTitle}else{''};
             foreground_window=[SrezShortcutCheck]::GetForegroundWindow().ToInt64();
-            observed_version=if(Test-Path -LiteralPath $exe){(Get-Item -LiteralPath $exe).VersionInfo.ProductVersion}else{''};
+            observed_version=(Read-WizardInstalledVersion $exe);
             msi_processes=@(Get-Process msiexec -ErrorAction SilentlyContinue | Select-Object Id,CPU,StartTime)
         } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'state.json') -Encoding utf8NoBOM
         foreach($job in @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter "SrezSetup-$($Wizard.Id)-*" -Directory -ErrorAction SilentlyContinue)) {
@@ -99,7 +127,7 @@ function Wait-InstalledFromWizard($Wizard,[string]$Version) {
     $watch=[Diagnostics.Stopwatch]::StartNew()
     do {
         $Wizard.Refresh()
-        if ((Test-Path -LiteralPath $exe -PathType Leaf) -and (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ceq $Version) {
+        if ((Read-WizardInstalledVersion $exe) -ceq $Version) {
             Write-Host "Verified expected $Version executable after $($watch.ElapsedMilliseconds) ms in MSI wizard"
             return
         }
