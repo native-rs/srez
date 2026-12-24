@@ -76,7 +76,8 @@ done
 # Never move a tag or promote a different source tree: the ordinary release
 # and all three installers must refer to the current tested main commit.
 main_unchanged() {
-    test "$(gh api "repos/$repository/commits/main" --jq .sha)" = "$GITHUB_SHA"
+    gh api "repos/$repository/git/ref/heads/main" | jq -e --arg sha "$GITHUB_SHA" \
+        '.ref == "refs/heads/main" and .object.type == "commit" and .object.sha == $sha' >/dev/null
 }
 tag_ref="refs/tags/$tag"
 tag_endpoint="repos/$repository/git/ref/tags/$tag"
@@ -278,7 +279,17 @@ if [[ "$draft" == true ]]; then
     missing="$(verify_assets allow-missing)"
     if [[ -n "$missing" ]]; then
         mapfile -t to_upload <<< "$missing"
-        gh release upload "$tag" --repo "$repository" "${to_upload[@]}"
+        if [[ "$signed" == true ]]; then
+            # Numeric ID prevents another draft under this tag from receiving files.
+            for file in "${to_upload[@]}"; do
+                main_unchanged
+                verify_tag
+                gh api "$release_api" --jq .draft | grep -Fx true
+                python3 "$GITHUB_WORKSPACE/scripts/signed_release.py" upload-stage "$release_id" "$file"
+            done
+        else
+            gh release upload "$tag" --repo "$repository" "${to_upload[@]}"
+        fi
     fi
     gh api "$release_api/assets?per_page=100" > assets.json
     verify_assets strict

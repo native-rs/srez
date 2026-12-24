@@ -13,6 +13,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 import zipfile
 
 REPO = "native-rs/srez"
@@ -23,7 +25,7 @@ MANIFEST = "native.binding-release.v1.json"
 BUNDLE = "native.binding-release.v1.sigstore.json"
 # This literal is set to the coordinated, reviewed immutable SDK workflow commit
 # before the draft PR runs. Do not accept caller-controlled signer identities.
-SIGNER = "3df3680e50e91c3f61827f2e55c6ead278f0f604"
+SIGNER = "48f29ae027f224ca64ccfeb9c1a4fb0f5069ac35"
 WORKFLOW = ".github/workflows/release-binding-attest.yml"
 HEX40 = re.compile(r"[0-9a-f]{40}\Z")
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
@@ -204,7 +206,7 @@ def verify_result(raw, manifest, ctx):
     need(st["_type"] == "https://in-toto.io/Statement/v1" and st["predicateType"] == "https://slsa.dev/provenance/v1"
          and st["subject"] == [{"name": MANIFEST, "digest": {"sha256": sha(manifest)}}],
          "Wrong signed subject")
-    need(any(x["type"] == "Tlog" and x["uri"] == "https://rekor.sigstore.dev"
+    need(any(x["type"] == "Tlog" and x["uri"] in ("https://rekor.sigstore.dev", "https://log2025-1.rekor.sigstore.dev")
              for x in v["verifiedTimestamps"]), "No authenticated public Rekor timestamp")
 
 
@@ -240,11 +242,49 @@ def api(endpoint, *args, cap=2*1024*1024):
 def current_identity(ctx):
     repo = decode(gh("api", BASE))
     need(repo["id"] == REPO_ID and repo["owner"]["id"] == OWNER_ID
-         and repo["full_name"] == REPO and repo["private"] is False, "Publisher identity changed")
-    need(api("commits/main")["sha"] == ctx["commit"], "Main changed after build")
+         and repo["full_name"] == REPO and repo["private"] is False
+         and repo["fork"] is False and repo["default_branch"] == "main", "Publisher identity changed")
+    main = api("git/ref/heads/main")
+    need(main["ref"] == "refs/heads/main" and main["object"]["type"] == "commit"
+         and main["object"]["sha"] == ctx["commit"], "Main changed after build")
     t = api(f"git/ref/tags/{ctx['tag']}")
     need(t["ref"] == "refs/tags/" + ctx["tag"] and t["object"]["type"] == "commit"
          and t["object"]["sha"] == ctx["commit"], "Exact release tag changed")
+
+
+def verify_installed_evidence(doc, ctx):
+    """Independently match signed independent-Windows receipt to this invocation."""
+    p = doc["proof"]
+    j = api(f"actions/jobs/{p['attestation_job']}")
+    a = api(f"actions/artifacts/{p['attestation_artifact']}")
+    w = a["workflow_run"]
+    need(j["id"] == p["attestation_job"] and j["run_id"] == ctx["run"]
+         and j["run_attempt"] == ctx["attempt"] and j["head_sha"] == ctx["commit"]
+         and j["conclusion"] == "success" and "windows-2025" in j["labels"]
+         and (j["name"] == "independently-installed" or j["name"].endswith(" / independently-installed"))
+         and a["id"] == p["attestation_artifact"] and a["expired"] is False
+         and a["name"] == f"native-binding-independent-installed-proof-attempt-{ctx['attempt']}"
+         and pos(a["size_in_bytes"]) and a["size_in_bytes"] <= 65536
+         and a["digest"] == "sha256:" + p["attestation_sha256"]
+         and w["id"] == ctx["run"] and w["head_sha"] == ctx["commit"]
+         and w["repository_id"] == REPO_ID and w["head_repository_id"] == REPO_ID
+         and w["head_branch"] == "main"
+         and j["started_at"] <= a["created_at"] <= j["completed_at"], "Independent Windows evidence origin mismatch")
+    raw = gh("api", f"{BASE}/actions/artifacts/{a['id']}/zip", cap=65536)
+    need(len(raw) == a["size_in_bytes"] and sha(raw) == p["attestation_sha256"], "Independent evidence ZIP mismatch")
+    file = "native.srez-native-binding-clean.json"
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        need(z.namelist() == [file] and 0 < z.getinfo(file).file_size <= 8192, "Wrong independent evidence ZIP")
+        evidence = decode(z.read(file))
+    need(evidence["schema"] == "native.binding-evidence.v1" and evidence["repository_id"] == REPO_ID
+         and evidence["component"] == p["component"] and evidence["tag"] == p["tag"]
+         and evidence["source_commit"] == p["commit"] and evidence["sdk_rev"] == doc["sdk_rev"]
+         and evidence["bridge_rev"] == doc["bridge_rev"] and evidence["scenario"] == "binding-clean"
+         and evidence["platform"] == "windows-x64" and evidence["packages"] == [{
+            "family": "native-setup", "asset_name": p["asset"], "asset_bytes": p["asset_bytes"],
+            "asset_sha256": p["asset_sha256"], "installed_exe": p["exe"], "installed_exe_bytes": p["exe_bytes"],
+            "installed_exe_sha256": p["exe_sha256"], "arp_identity": p["arp"], "windows_run_id": ctx["run"]
+         }], "Independent installed PE evidence mismatch")
 
 
 def get_draft(receipt, ctx, notes, additional=()):
@@ -257,6 +297,72 @@ def verify_uploaded(rows, data):
     for name, blob in data.items():
         a = next(a for a in rows if a["name"] == name)
         need(a["size"] == len(blob) and a["digest"] == "sha256:" + sha(blob), "Uploaded proof mismatch")
+
+
+def upload_numeric(release_id, name, data):
+    need(pos(release_id) and re.fullmatch(r"[A-Za-z0-9._-]+", name)
+         and 0 < len(data) <= 200 * 1024 * 1024, "Invalid upload target")
+    # Use exact official upload host and numeric draft ID; no mutable tag
+    # lookup, no redirects forwarding credentials, no clobber or implicit retry.
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+    endpoint = f"https://uploads.github.com/{BASE}/releases/{release_id}/assets?name={name}"
+    req = urllib.request.Request(endpoint, data=data, method="POST", headers={
+        "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+        "Content-Type": "application/octet-stream", "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    })
+    with urllib.request.build_opener(NoRedirect()).open(req, timeout=180) as response:
+        need(response.status == 201 and response.geturl() == endpoint, "Unexpected upload response")
+        raw = response.read(65537)
+        need(len(raw) <= 65536, "Upload response too large")
+    result = decode(raw)
+    row = record_assets([result], [name])[0]
+    need(row["size"] == len(data) and row["digest"] == "sha256:" + sha(data), "Uploaded asset identity mismatch")
+    return row
+
+
+def upload_proof_asset(release_id, name, path, data):
+    need(name in (MANIFEST, BUNDLE) and pathlib.Path(path).read_bytes() == data, "Invalid proof upload target")
+    return upload_numeric(release_id, name, data)
+
+
+def upload_stage_asset(release_id, name):
+    ctx = context()
+    need(name in names(ctx["tag"]), "Unexpected stage installer or checksum")
+    notes = (ROOT / "release-notes" / (ctx["tag"] + ".md")).read_text()
+    current_identity(ctx)
+    d = api(f"releases/{release_id}")
+    release_ok(d, ctx, notes)
+    need(d["id"] == release_id and name not in {a["name"] for a in d["assets"]}, "Wrong draft or conflicting asset")
+    existing = record_assets(d["assets"], [a["name"] for a in d["assets"]])
+    need(all(a["name"] in names(ctx["tag"]) for a in existing), "Unexpected draft assets")
+    blob = pathlib.Path(name).read_bytes()
+    row = upload_numeric(release_id, name, blob)
+    current_identity(ctx)
+    after = api(f"releases/{release_id}")
+    release_ok(after, ctx, notes)
+    need(after["id"] == release_id and record_assets(after["assets"], [a["name"] for a in existing] + [name])
+         == sorted([*existing, row], key=lambda a: a["name"]), "Draft changed during numeric upload")
+
+
+def promote_release(receipt, ctx, notes, rows):
+    # GitHub has no transactional CAS across release metadata, assets and tag.
+    # Re-check all exact identities just before and after the numeric-ID PATCH.
+    # An authorized concurrent repository writer is outside this transaction's
+    # threat boundary; such interference fails read-back, never retargets a tag.
+    rid = receipt["release_id"]
+    need(rows == get_draft(receipt, ctx, notes, (MANIFEST, BUNDLE)), "Draft changed before promotion")
+    result = api(f"releases/{rid}", "--method", "PATCH", "-F", "draft=false", "-f", "make_latest=true")
+    release_ok(result, ctx, notes, draft=False)
+    need(result["id"] == rid and record_assets(result["assets"], names(ctx["tag"]) + [MANIFEST, BUNDLE]) == rows,
+         "Promotion response release identity mismatch")
+    current_identity(ctx)
+    public = api(f"releases/{rid}")
+    release_ok(public, ctx, notes, draft=False)
+    need(public["id"] == rid and record_assets(public["assets"], names(ctx["tag"]) + [MANIFEST, BUNDLE]) == rows
+         and api("releases/latest")["id"] == rid, "Published release identity mismatch")
 
 
 def finalize():
@@ -281,7 +387,7 @@ def finalize():
     raw = gh("api", f"{BASE}/actions/artifacts/{artifact}/zip", cap=MAX_ZIP)
     need(len(raw) == a["size_in_bytes"] and sha(raw) == digest, "Signed artifact ZIP digest mismatch")
     data = signed_bytes(raw, manifest_sha, bundle_sha)
-    validate_manifest(data[MANIFEST], receipt, ctx)
+    doc = validate_manifest(data[MANIFEST], receipt, ctx)
     with tempfile.TemporaryDirectory() as work:
         paths = {name: pathlib.Path(work) / name for name in data}
         for name, blob in data.items():
@@ -293,18 +399,18 @@ def finalize():
                     "--cert-oidc-issuer", "https://token.actions.githubusercontent.com",
                     "--deny-self-hosted-runners", "--format", "json")
         verify_result(result, data[MANIFEST], ctx)
+        verify_installed_evidence(doc, ctx)
         get_draft(receipt, ctx, notes)
-        gh("release", "upload", ctx["tag"], "--repo", REPO, *(str(paths[n]) for n in [MANIFEST, BUNDLE]))
-        rows = get_draft(receipt, ctx, notes, data.keys())
+        added = []
+        prior = receipt["assets"]
+        for name in (MANIFEST, BUNDLE):
+            row = upload_proof_asset(receipt["release_id"], name, paths[name], data[name])
+            added.append(name)
+            prior = sorted([*prior, row], key=lambda a: a["name"])
+            need(prior == get_draft(receipt, ctx, notes, added), "Draft changed after proof upload")
+        rows = prior
         verify_uploaded(rows, data)
-        # Re-read identity and all assets immediately before the only promotion.
-        need(rows == get_draft(receipt, ctx, notes, data.keys()), "Draft changed before promotion")
-        gh("release", "edit", ctx["tag"], "--repo", REPO, "--verify-tag", "--draft=false", "--latest")
-        current_identity(ctx)
-        public = api(f"releases/{receipt['release_id']}")
-        release_ok(public, ctx, notes, draft=False)
-        need(record_assets(public["assets"], names(ctx["tag"]) + list(data)) == rows
-             and api("releases/latest")["id"] == receipt["release_id"], "Published release identity mismatch")
+        promote_release(receipt, ctx, notes, rows)
         print(f"Published verified Srez {ctx['tag']} release {receipt['release_id']} with signed native-setup manifest.")
 
 
@@ -317,10 +423,12 @@ def main():
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
             out.write("receipt=" + json.dumps(receipt, separators=(",", ":")) + "\n")
             out.write("draft_ready=true\n")
+    elif len(sys.argv) == 4 and sys.argv[1] == "upload-stage":
+        upload_stage_asset(ident(sys.argv[2]), sys.argv[3])
     elif sys.argv[1:] == ["finalize"]:
         finalize()
     else:
-        raise SystemExit("stage <draft> <latest> <assets> <notes> or finalize required")
+        raise SystemExit("stage <draft> <latest> <assets> <notes>, upload-stage <id> <name>, or finalize required")
 
 
 if __name__ == "__main__":

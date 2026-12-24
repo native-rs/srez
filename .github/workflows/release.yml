@@ -217,7 +217,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: installed-settings-windows
+          name: installed-settings-windows-attempt-${{ github.run_attempt }}
           path: settings-proof
           if-no-files-found: warn
 
@@ -244,7 +244,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: settings-focus-${{ matrix.scheme }}
+          name: settings-focus-${{ matrix.scheme }}-attempt-${{ github.run_attempt }}
           path: focus-proof/
           if-no-files-found: warn
 
@@ -278,7 +278,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: selection-edge-feedback-windows
+          name: selection-edge-feedback-windows-attempt-${{ github.run_attempt }}
           path: selection-proof/*.json
           if-no-files-found: warn
 
@@ -339,14 +339,14 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: evidence-srez-${{ matrix.family }}-lifecycle-${{ matrix.scenario }}
+          name: evidence-srez-${{ matrix.family }}-lifecycle-${{ matrix.scenario }}-attempt-${{ github.run_attempt }}
           path: binding-evidence/
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         if: failure() && matrix.family == 'exe'
         with:
-          name: wizard-failure-${{ matrix.scenario }}
+          name: wizard-failure-${{ matrix.scenario }}-attempt-${{ github.run_attempt }}
           path: wizard-failure
           if-no-files-found: ignore
 
@@ -472,7 +472,7 @@ jobs:
       actions: read
       id-token: write
       attestations: write
-    uses: native-rs/sdk/.github/workflows/release-binding-attest.yml@3df3680e50e91c3f61827f2e55c6ead278f0f604
+    uses: native-rs/sdk/.github/workflows/release-binding-attest.yml@48f29ae027f224ca64ccfeb9c1a4fb0f5069ac35
 
   finalize-signed-release:
     needs: [publish, binding-manifest]
