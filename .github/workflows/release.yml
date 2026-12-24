@@ -434,6 +434,8 @@ jobs:
     outputs:
       draft_ready: ${{ steps.stage.outputs.draft_ready }}
       receipt: ${{ steps.stage.outputs.receipt }}
+      stage_artifact_id: ${{ steps.stage_artifact.outputs.artifact-id }}
+      stage_artifact_digest: ${{ steps.stage_artifact.outputs.artifact-digest }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -455,6 +457,15 @@ jobs:
           PREVIEW_ARTIFACT_DIGEST: ${{ needs.test-install.outputs.preview_digest }}
         shell: bash
         run: bash scripts/publish-release.sh
+      - name: Seal immutable exact stage receipt and native setup
+        if: steps.stage.outputs.draft_ready == 'true'
+        id: stage_artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-binding-stage-attempt-${{ github.run_attempt }}
+          path: binding-release-stage/
+          if-no-files-found: error
+          retention-days: 7
       - name: Save version-specific immutable stage receipt (no installer in receipt)
         if: hashFiles('srez-0.1.26-held.json') != ''
         uses: actions/upload-artifact@v4
@@ -472,7 +483,7 @@ jobs:
       actions: read
       id-token: write
       attestations: write
-    uses: native-rs/sdk/.github/workflows/release-binding-attest.yml@737319486cf80576c546bd240715ebd560b05f97
+    uses: native-rs/sdk/.github/workflows/release-binding-attest.yml@ead52698112592b8d5b1f03f4234eea478f3d260
 
   finalize-signed-release:
     needs: [publish, binding-manifest]
@@ -493,6 +504,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           STAGED_RECEIPT: ${{ needs.publish.outputs.receipt }}
+          STAGE_ARTIFACT_ID: ${{ needs.publish.outputs.stage_artifact_id }}
+          STAGE_ARTIFACT_DIGEST: ${{ needs.publish.outputs.stage_artifact_digest }}
           SIGNER_SHA: ${{ needs.binding-manifest.outputs.signer_sha }}
           SIGNED_ARTIFACT_ID: ${{ needs.binding-manifest.outputs.artifact_id }}
           SIGNED_ARTIFACT_DIGEST: ${{ needs.binding-manifest.outputs.artifact_digest }}

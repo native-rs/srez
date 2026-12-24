@@ -300,8 +300,9 @@ if [[ "$draft" == true ]]; then
         exit 0
     fi
     if [[ "$signed" == true ]]; then
-        # No promotion here. Capture exact six staged asset identities, not
-        # an executable; the later isolated finalizer rechecks each identity.
+        # No promotion here. Seal exact six asset identities, native setup
+        # and checksum in an immutable same-attempt artifact for read-only
+        # signer. The privileged finalizer rehashes all actual draft bytes.
         gh api "$release_api" > draft-state.json
         gh api "repos/$repository/releases/latest" > previous-latest.json
         python3 "$GITHUB_WORKSPACE/scripts/signed_release.py" stage \

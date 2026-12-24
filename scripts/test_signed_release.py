@@ -22,7 +22,8 @@ class Gates(unittest.TestCase):
                     release_id=11,tag=self.ctx['tag'],commit=self.ctx['commit'],prerelease=False,family='native-setup',
                     arp='native.Srez.Preview_is1',publisher='native.',asset=asset['name'],asset_id=asset['id'],
                     asset_bytes=asset['size'],asset_sha256=asset['digest'][7:],exe='Srez.exe',exe_bytes=1024,exe_sha256='2'*64,
-                    attestation_run=100,attestation_attempt=2,attestation_job=1000,attestation_artifact=1001,attestation_sha256='3'*64)
+                    attestation_run=100,attestation_attempt=2,attestation_job=1000,attestation_artifact=1001,attestation_sha256='3'*64,
+                    stage_job=1002,stage_artifact=1003,stage_sha256='6'*64,stage_receipt_sha256='7'*64)
     def document(self):
         return json.dumps(dict(schema='native.binding-release.v1',sdk_rev='4'*40,bridge_rev='5'*40,proof=self.p)).encode()
     def test_receipt(self):
@@ -40,7 +41,7 @@ class Gates(unittest.TestCase):
         with self.assertRaises(ValueError):s.record_assets(self.assets+[self.assets[0]],s.names(self.ctx['tag']))
     def test_manifest(self):
         self.assertEqual(s.validate_manifest(self.document(),self.receipt,self.ctx)['proof'],self.p)
-        for key,value in [('repo_id',42),('component','native.clip'),('protocol','other'),('family','msi'),('commit','6'*40),('attestation_attempt',1),('asset_id',999),('asset_sha256','9'*64),('exe_bytes',0),('exe_sha256','yes'),('prerelease',True)]:
+        for key,value in [('repo_id',42),('component','native.clip'),('protocol','other'),('family','msi'),('commit','6'*40),('attestation_attempt',1),('stage_artifact',0),('stage_sha256','bad'),('asset_id',999),('asset_sha256','9'*64),('exe_bytes',0),('exe_sha256','yes'),('prerelease',True)]:
             old=self.p[key];self.p[key]=value
             with self.subTest(key=key),self.assertRaises(ValueError):s.validate_manifest(self.document(),self.receipt,self.ctx)
             self.p[key]=old
@@ -86,6 +87,80 @@ class Gates(unittest.TestCase):
                 old=a[key];a[key]=invalid
                 with self.subTest(key=key),self.assertRaises(ValueError):s.verify_installed_evidence(doc,self.ctx)
                 a[key]=old
+
+    def stage_fixture(self):
+        blobs={}
+        for name in s.names(self.ctx["tag"]):
+            if not name.endswith(".sha256"):
+                blobs[name]=b"MZ"+name.encode()
+                blobs[name+".sha256"]=(s.sha(blobs[name])+"  "+name+"\n").encode()
+        assets=sorted([dict(id=i,name=n,size=len(data),digest="sha256:"+s.sha(data),state="uploaded")
+                       for i,(n,data) in enumerate(blobs.items(),300)],key=lambda a:a["name"])
+        receipt=s.make_receipt(dict(self.release,assets=assets),self.latest,assets,self.ctx,self.notes)
+        return blobs,receipt
+
+    def test_stage_artifact_archive_and_origin(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        blobs,receipt=self.stage_fixture()
+        name=s.native_name(self.ctx)
+        with TemporaryDirectory() as work:
+            folder=Path(work)
+            for n,data in blobs.items():(folder/n).write_bytes(data)
+            destination=folder/"stage"
+            s.write_stage_artifact(receipt,self.ctx,destination,folder)
+            self.assertEqual(sorted(x.name for x in destination.iterdir()),sorted([s.STAGE,name,name+".sha256"]))
+            staged={x.name:x.read_bytes() for x in destination.iterdir()}
+        def archive(entries):
+            b=io.BytesIO()
+            with zipfile.ZipFile(b,"w") as z:
+                for n,data in entries.items():z.writestr(n,data)
+            return b.getvalue()
+        raw=archive(staged)
+        receipt_sha=s.sha(staged[s.STAGE])
+        s.validate_stage_archive(raw,receipt,self.ctx,receipt_sha)
+        for changed in [dict(staged,extra=b"no"),dict(staged,**{name:b"MZwrong"}),
+                        dict(staged,**{name+".sha256":b"bad"}),dict(staged,**{s.STAGE:b'{"schema":"wrong"}'})]:
+            with self.assertRaises(ValueError):s.validate_stage_archive(archive(changed),receipt,self.ctx,receipt_sha)
+        p=dict(stage_job=2001,stage_artifact=2002,stage_sha256=s.sha(raw),stage_receipt_sha256=receipt_sha)
+        j=dict(id=2001,run_id=100,run_attempt=2,head_sha=self.ctx["commit"],name="publish",conclusion="success",
+               started_at="2026-01-01T00:00:00Z",completed_at="2026-01-01T00:01:00Z")
+        a=dict(id=2002,name="native-binding-stage-attempt-2",expired=False,size_in_bytes=len(raw),
+               digest="sha256:"+s.sha(raw),created_at="2026-01-01T00:00:30Z",
+               workflow_run=dict(id=100,head_sha=self.ctx["commit"],repository_id=s.REPO_ID,
+                                 head_repository_id=s.REPO_ID,head_branch="main"))
+        with patch.object(s,"api",side_effect=lambda n:j if n.startswith("actions/jobs/") else a),patch.object(s,"gh",return_value=raw) as gh:
+            s.verify_stage_evidence(dict(proof=p),receipt,self.ctx,2002,s.sha(raw))
+            self.assertEqual(gh.call_args.args,("api",f"{s.BASE}/actions/artifacts/2002/zip"))
+            for key,invalid in [("run_attempt",1),("conclusion","failure"),("name","unrelated")]:
+                old=j[key];j[key]=invalid
+                with self.assertRaises(ValueError):s.verify_stage_evidence(dict(proof=p),receipt,self.ctx,2002,s.sha(raw))
+                j[key]=old
+            for key,invalid in [("expired",True),("created_at","2026-01-01T00:02:00Z"),("digest","sha256:"+"9"*64)]:
+                old=a[key];a[key]=invalid
+                with self.assertRaises(ValueError):s.verify_stage_evidence(dict(proof=p),receipt,self.ctx,2002,s.sha(raw))
+                a[key]=old
+            with self.assertRaises(ValueError):s.verify_stage_evidence(dict(proof=p),receipt,self.ctx,999,s.sha(raw))
+
+    def test_privileged_actual_draft_bytes(self):
+        blobs,receipt=self.stage_fixture()
+        ids={str(a["id"]):a["name"] for a in receipt["assets"]}
+        def download(*args,**kwargs):
+            self.assertEqual(args[:3],("api","-H","Accept: application/octet-stream"))
+            return blobs[ids[args[3].rsplit("/",1)[1]]]
+        with patch.object(s,"gh",side_effect=download) as gh:
+            s.verify_draft_actual_bytes(receipt,self.ctx)
+            self.assertEqual(gh.call_count,6)
+            name=s.native_name(self.ctx)+".sha256"
+            blobs[name]=b"wrong"
+            with self.assertRaises(ValueError):s.verify_draft_actual_bytes(receipt,self.ctx)
+        blobs,receipt=self.stage_fixture()
+        name=s.native_name(self.ctx)+".sha256"
+        blobs[name]=b"a"*len(blobs[name])
+        for a in receipt["assets"]:
+            if a["name"]==name:a["digest"]="sha256:"+s.sha(blobs[name])
+        with patch.object(s,"gh",side_effect=download):
+            with self.assertRaisesRegex(ValueError,"sidecar"):s.verify_draft_actual_bytes(receipt,self.ctx)
 
     def test_exact_ref_identity(self):
         repo=dict(id=s.REPO_ID,owner=dict(id=s.OWNER_ID),full_name=s.REPO,private=False,fork=False,default_branch="main")
@@ -134,12 +209,50 @@ class Gates(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"Draft identity"):s.promote_release(self.receipt,self.ctx,self.notes,rows)
             self.assertTrue(all("PATCH" not in c.args for c in api.call_args_list))
         public=dict(self.release,draft=False,published_at="2026-01-01",assets=rows)
-        with patch.object(s,"get_draft",return_value=rows),patch.object(s,"current_identity"),patch.object(s,"api") as api:
+        with patch.object(s,"get_draft",return_value=rows),patch.object(s,"verify_draft_actual_bytes"),patch.object(s,"current_identity"),patch.object(s,"api") as api:
             api.side_effect=lambda n,*args: public
             s.promote_release(self.receipt,self.ctx,self.notes,rows)
             self.assertEqual(api.call_args_list[0].args,("releases/11","--method","PATCH","-F","draft=false","-f","make_latest=true"))
-        with patch.object(s,"get_draft",return_value=rows),patch.object(s,"current_identity"),patch.object(s,"api",return_value=dict(public,id=12)):
+        with patch.object(s,"get_draft",return_value=rows),patch.object(s,"verify_draft_actual_bytes"),patch.object(s,"current_identity"),patch.object(s,"api",return_value=dict(public,id=12)):
             with self.assertRaisesRegex(ValueError,"Promotion response"):s.promote_release(self.receipt,self.ctx,self.notes,rows)
+
+    def test_second_actual_byte_recheck_after_attachment_blocks_promotion(self):
+        manifest=self.document(); bundle=b"synthetic bundle for control-flow test"
+        buf=io.BytesIO()
+        with zipfile.ZipFile(buf,"w") as z:
+            z.writestr(s.MANIFEST,manifest);z.writestr(s.BUNDLE,bundle)
+        raw=buf.getvalue(); digest=s.sha(raw)
+        a=dict(id=42,name="native-binding-signed-manifest-attempt-2",expired=False,size_in_bytes=len(raw),
+               digest="sha256:"+digest,workflow_run=dict(id=100,repository_id=s.REPO_ID,head_repository_id=s.REPO_ID,
+                   head_sha=self.ctx["commit"],head_branch="main"))
+        env=dict(SIGNER_SHA=s.SIGNER,STAGED_RECEIPT=json.dumps(self.receipt),ATTESTATION_ID="99",
+                 SIGNED_ARTIFACT_ID="42",SIGNED_ARTIFACT_DIGEST=digest,MANIFEST_SHA=s.sha(manifest),BUNDLE_SHA=s.sha(bundle),
+                 STAGE_ARTIFACT_ID="1003",STAGE_ARTIFACT_DIGEST="6"*64)
+        events=[]; attached={}
+        def draft(receipt,ctx,notes,additional=()):
+            events.append(("draft",tuple(additional)))
+            return sorted(self.assets+[attached[n] for n in additional],key=lambda x:x["name"])
+        def attach(rid,name,path,data):
+            self.assertEqual(rid,11)
+            events.append(("attach",name))
+            row=dict(id=600+len(attached),name=name,size=len(data),digest="sha256:"+s.sha(data),state="uploaded")
+            attached[name]=row
+            return row
+        def bytes_check(receipt,ctx):
+            events.append(("actual-bytes",len(attached)))
+            if len(attached)==2:raise ValueError("Second actual byte mismatch")
+        def gh(*args,**kwargs):
+            if args[0]=="api":return raw
+            if args[:2]==("attestation","verify"):return b"fixture verification result"
+            self.fail(f"Unexpected mutation via gh: {args}")
+        def api(endpoint,*args,**kwargs):
+            if endpoint=="actions/artifacts/42":return a
+            self.fail(f"Unexpected release PATCH/read: {endpoint} {args}")
+        with patch.dict(s.os.environ,env),patch.object(s,"context",return_value=self.ctx),patch.object(s,"get_draft",side_effect=draft),patch.object(s,"api",side_effect=api),patch.object(s,"gh",side_effect=gh),patch.object(s,"verify_result"),patch.object(s,"verify_stage_evidence"),patch.object(s,"verify_installed_evidence"),patch.object(s,"upload_proof_asset",side_effect=attach),patch.object(s,"verify_draft_actual_bytes",side_effect=bytes_check):
+            with self.assertRaisesRegex(ValueError,"Second actual byte mismatch"):s.finalize()
+        self.assertEqual([x for x in events if x[0] in ("actual-bytes","attach")],
+                         [("actual-bytes",0),("attach",s.MANIFEST),("attach",s.BUNDLE),("actual-bytes",2)])
+        self.assertEqual(events[-2],("draft",(s.MANIFEST,s.BUNDLE)))
 
     def test_signature_rejected_before_upload_or_promotion(self):
         manifest=self.document(); bundle=b"fabricated; verification must fail"
@@ -151,7 +264,8 @@ class Gates(unittest.TestCase):
                digest="sha256:"+digest,workflow_run=dict(id=100,repository_id=s.REPO_ID,head_repository_id=s.REPO_ID,
                    head_sha=self.ctx["commit"],head_branch="main"))
         env=dict(SIGNER_SHA=s.SIGNER,STAGED_RECEIPT=json.dumps(self.receipt),ATTESTATION_ID="99",
-                 SIGNED_ARTIFACT_ID="42",SIGNED_ARTIFACT_DIGEST=digest,MANIFEST_SHA=s.sha(manifest),BUNDLE_SHA=s.sha(bundle))
+                 SIGNED_ARTIFACT_ID="42",SIGNED_ARTIFACT_DIGEST=digest,MANIFEST_SHA=s.sha(manifest),BUNDLE_SHA=s.sha(bundle),
+                 STAGE_ARTIFACT_ID="1003",STAGE_ARTIFACT_DIGEST="6"*64)
         calls=[]
         def run(*args,**kwargs):
             calls.append(args)
