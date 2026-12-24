@@ -209,12 +209,50 @@ class Gates(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"Draft identity"):s.promote_release(self.receipt,self.ctx,self.notes,rows)
             self.assertTrue(all("PATCH" not in c.args for c in api.call_args_list))
         public=dict(self.release,draft=False,published_at="2026-01-01",assets=rows)
-        with patch.object(s,"get_draft",return_value=rows),patch.object(s,"current_identity"),patch.object(s,"api") as api:
+        with patch.object(s,"get_draft",return_value=rows),patch.object(s,"verify_draft_actual_bytes"),patch.object(s,"current_identity"),patch.object(s,"api") as api:
             api.side_effect=lambda n,*args: public
             s.promote_release(self.receipt,self.ctx,self.notes,rows)
             self.assertEqual(api.call_args_list[0].args,("releases/11","--method","PATCH","-F","draft=false","-f","make_latest=true"))
-        with patch.object(s,"get_draft",return_value=rows),patch.object(s,"current_identity"),patch.object(s,"api",return_value=dict(public,id=12)):
+        with patch.object(s,"get_draft",return_value=rows),patch.object(s,"verify_draft_actual_bytes"),patch.object(s,"current_identity"),patch.object(s,"api",return_value=dict(public,id=12)):
             with self.assertRaisesRegex(ValueError,"Promotion response"):s.promote_release(self.receipt,self.ctx,self.notes,rows)
+
+    def test_second_actual_byte_recheck_after_attachment_blocks_promotion(self):
+        manifest=self.document(); bundle=b"synthetic bundle for control-flow test"
+        buf=io.BytesIO()
+        with zipfile.ZipFile(buf,"w") as z:
+            z.writestr(s.MANIFEST,manifest);z.writestr(s.BUNDLE,bundle)
+        raw=buf.getvalue(); digest=s.sha(raw)
+        a=dict(id=42,name="native-binding-signed-manifest-attempt-2",expired=False,size_in_bytes=len(raw),
+               digest="sha256:"+digest,workflow_run=dict(id=100,repository_id=s.REPO_ID,head_repository_id=s.REPO_ID,
+                   head_sha=self.ctx["commit"],head_branch="main"))
+        env=dict(SIGNER_SHA=s.SIGNER,STAGED_RECEIPT=json.dumps(self.receipt),ATTESTATION_ID="99",
+                 SIGNED_ARTIFACT_ID="42",SIGNED_ARTIFACT_DIGEST=digest,MANIFEST_SHA=s.sha(manifest),BUNDLE_SHA=s.sha(bundle),
+                 STAGE_ARTIFACT_ID="1003",STAGE_ARTIFACT_DIGEST="6"*64)
+        events=[]; attached={}
+        def draft(receipt,ctx,notes,additional=()):
+            events.append(("draft",tuple(additional)))
+            return sorted(self.assets+[attached[n] for n in additional],key=lambda x:x["name"])
+        def attach(rid,name,path,data):
+            self.assertEqual(rid,11)
+            events.append(("attach",name))
+            row=dict(id=600+len(attached),name=name,size=len(data),digest="sha256:"+s.sha(data),state="uploaded")
+            attached[name]=row
+            return row
+        def bytes_check(receipt,ctx):
+            events.append(("actual-bytes",len(attached)))
+            if len(attached)==2:raise ValueError("Second actual byte mismatch")
+        def gh(*args,**kwargs):
+            if args[0]=="api":return raw
+            if args[:2]==("attestation","verify"):return b"fixture verification result"
+            self.fail(f"Unexpected mutation via gh: {args}")
+        def api(endpoint,*args,**kwargs):
+            if endpoint=="actions/artifacts/42":return a
+            self.fail(f"Unexpected release PATCH/read: {endpoint} {args}")
+        with patch.dict(s.os.environ,env),patch.object(s,"context",return_value=self.ctx),patch.object(s,"get_draft",side_effect=draft),patch.object(s,"api",side_effect=api),patch.object(s,"gh",side_effect=gh),patch.object(s,"verify_result"),patch.object(s,"verify_stage_evidence"),patch.object(s,"verify_installed_evidence"),patch.object(s,"upload_proof_asset",side_effect=attach),patch.object(s,"verify_draft_actual_bytes",side_effect=bytes_check):
+            with self.assertRaisesRegex(ValueError,"Second actual byte mismatch"):s.finalize()
+        self.assertEqual([x for x in events if x[0] in ("actual-bytes","attach")],
+                         [("actual-bytes",0),("attach",s.MANIFEST),("attach",s.BUNDLE),("actual-bytes",2)])
+        self.assertEqual(events[-2],("draft",(s.MANIFEST,s.BUNDLE)))
 
     def test_signature_rejected_before_upload_or_promotion(self):
         manifest=self.document(); bundle=b"fabricated; verification must fail"

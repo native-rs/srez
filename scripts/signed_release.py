@@ -459,6 +459,11 @@ def promote_release(receipt, ctx, notes, rows):
     # threat boundary; such interference fails read-back, never retargets a tag.
     rid = receipt["release_id"]
     need(rows == get_draft(receipt, ctx, notes, (MANIFEST, BUNDLE)), "Draft changed before promotion")
+    # Repeat actual all-six byte verification AFTER attaching authority and
+    # immediately before the only publication write; never rely on metadata
+    # alone across the attachment phase.
+    verify_draft_actual_bytes(receipt, ctx)
+    need(rows == get_draft(receipt, ctx, notes, (MANIFEST, BUNDLE)), "Draft changed during final byte readback")
     result = api(f"releases/{rid}", "--method", "PATCH", "-F", "draft=false", "-f", "make_latest=true")
     release_ok(result, ctx, notes, draft=False)
     need(result["id"] == rid and record_assets(result["assets"], names(ctx["tag"]) + [MANIFEST, BUNDLE]) == rows,

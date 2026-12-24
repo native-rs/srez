@@ -27,8 +27,9 @@ Publication is a same-main-push transaction:
    both back, then promotes that same release ID to stable Latest. The
    privileged caller also re-downloads every actual draft installer and
    sidecar by exact numeric asset ID and checks bytes and SHA-256 against
-   the immutable stage receipt before attachment/promotion. No overwrite or
-   retargeting is allowed.
+   the immutable stage receipt both before attaching authority and again
+   after attachment immediately before numeric-ID promotion. Each read is
+   followed by an exact metadata recheck. No overwrite or retargeting is allowed.
 
 Only the native-setup family is identified as the live binding owner.
 Ordinary MSI/EXE remain link-only in Hub. No installation or release data can
