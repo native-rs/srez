@@ -23,9 +23,11 @@ OWNER_ID = 367345899
 BASE = f"repos/{REPO}"
 MANIFEST = "native.binding-release.v1.json"
 BUNDLE = "native.binding-release.v1.sigstore.json"
+STAGE = "native.binding-stage.v1.json"
+STAGE_DIR = "binding-release-stage"
 # This literal is set to the coordinated, reviewed immutable SDK workflow commit
 # before the draft PR runs. Do not accept caller-controlled signer identities.
-SIGNER = "737319486cf80576c546bd240715ebd560b05f97"
+SIGNER = "ead52698112592b8d5b1f03f4234eea478f3d260"
 WORKFLOW = ".github/workflows/release-binding-attest.yml"
 HEX40 = re.compile(r"[0-9a-f]{40}\Z")
 HEX64 = re.compile(r"[0-9a-f]{64}\Z")
@@ -33,6 +35,9 @@ TAG = re.compile(r"v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8}
 MAX_ZIP = 256 * 1024
 MAX_MANIFEST = 32 * 1024
 MAX_BUNDLE = 128 * 1024
+MAX_STAGE_ZIP = 97 * 1024 * 1024
+MAX_STAGE_RECEIPT = 32 * 1024
+MAX_NATIVE_INSTALLER = 96 * 1024 * 1024
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FIELDS = ("id", "name", "size", "digest", "state")
 PROOF_FIELDS = {
@@ -41,6 +46,7 @@ PROOF_FIELDS = {
     "asset_bytes", "asset_sha256", "exe", "exe_bytes", "exe_sha256",
     "attestation_run", "attestation_attempt", "attestation_job",
     "attestation_artifact", "attestation_sha256",
+    "stage_job", "stage_artifact", "stage_sha256", "stage_receipt_sha256",
 }
 
 
@@ -136,7 +142,7 @@ def make_receipt(data, latest, assets, ctx, notes):
 def validate_receipt(receipt, ctx):
     need(set(receipt) == set(ctx) | {"release_id", "previous_id", "previous_tag", "assets"},
          "Invalid stage receipt")
-    need(all(receipt[k] == v for k, v in ctx.items())
+    need(all(type(receipt[k]) is type(v) and receipt[k] == v for k, v in ctx.items())
          and pos(receipt["release_id"]) and pos(receipt["previous_id"])
          and receipt["release_id"] != receipt["previous_id"]
          and TAG.fullmatch(receipt["previous_tag"])
@@ -178,7 +184,10 @@ def validate_manifest(raw, receipt, ctx):
          and p["asset_bytes"] <= 96*1024*1024 and pos(p["exe_bytes"])
          and p["exe_bytes"] <= 96*1024*1024 and HEX64.fullmatch(p["exe_sha256"])
          and pos(p["attestation_job"]) and pos(p["attestation_artifact"])
-         and HEX64.fullmatch(p["attestation_sha256"]), "Wrong installer or installed evidence")
+         and HEX64.fullmatch(p["attestation_sha256"])
+         and pos(p["stage_job"]) and pos(p["stage_artifact"])
+         and HEX64.fullmatch(p["stage_sha256"]) and HEX64.fullmatch(p["stage_receipt_sha256"]),
+         "Wrong installer, installed evidence or stage proof")
     return doc
 
 
@@ -287,6 +296,102 @@ def verify_installed_evidence(doc, ctx):
          }], "Independent installed PE evidence mismatch")
 
 
+def native_name(ctx):
+    return f"Srez-Preview-Setup-{ctx['tag'][1:]}-x64.exe"
+
+
+def stage_envelope(receipt):
+    return {"schema": "native.binding-stage.v1", "repository_id": REPO_ID,
+            "component": "native.srez", "receipt": receipt}
+
+
+def canonical_stage(receipt):
+    return (json.dumps(stage_envelope(receipt), sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
+def check_native_stage_files(receipt, ctx, installer, sidecar):
+    table = {a["name"]: a for a in receipt["assets"]}
+    name = native_name(ctx)
+    a, b = table[name], table[name + ".sha256"]
+    need(0 < len(installer) <= MAX_NATIVE_INSTALLER and len(installer) == a["size"]
+         and sha(installer) == a["digest"][7:] and installer[:2] == b"MZ",
+         "Staged native setup bytes mismatch")
+    need(0 < len(sidecar) <= 256 and len(sidecar) == b["size"] and sha(sidecar) == b["digest"][7:]
+         and sidecar == (a["digest"][7:] + "  " + name + "\n").encode("ascii"),
+         "Staged native setup checksum mismatch")
+
+
+def write_stage_artifact(receipt, ctx, destination, source):
+    validate_receipt(receipt, ctx)
+    native = native_name(ctx)
+    installer = (source / native).read_bytes()
+    sidecar = (source / (native + ".sha256")).read_bytes()
+    check_native_stage_files(receipt, ctx, installer, sidecar)
+    raw = canonical_stage(receipt)
+    need(0 < len(raw) <= MAX_STAGE_RECEIPT, "Stage receipt too large")
+    destination.mkdir()
+    for name, blob in [(STAGE, raw), (native, installer), (native + ".sha256", sidecar)]:
+        with (destination / name).open("xb") as f:
+            f.write(blob)
+
+
+def validate_stage_archive(raw, receipt, ctx, receipt_sha):
+    need(0 < len(raw) <= MAX_STAGE_ZIP, "Stage artifact archive exceeds bound")
+    native = native_name(ctx)
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        need(sorted(z.namelist()) == sorted([STAGE, native, native + ".sha256"]),
+             "Wrong stage artifact entries")
+        contents = {}
+        for file, cap in [(STAGE, MAX_STAGE_RECEIPT), (native, MAX_NATIVE_INSTALLER), (native + ".sha256", 256)]:
+            info = z.getinfo(file)
+            need(0 < info.file_size <= cap and not info.is_dir() and not info.flag_bits & 1,
+                 "Invalid stage artifact entry")
+            blob = z.read(info)
+            need(len(blob) == info.file_size, "Stage entry size differs")
+            contents[file] = blob
+    envelope = contents[STAGE]
+    need(sha(envelope) == receipt_sha and decode(envelope) == stage_envelope(receipt)
+         and envelope == canonical_stage(receipt), "Stage receipt or schema differs")
+    check_native_stage_files(receipt, ctx, contents[native], contents[native + ".sha256"])
+
+
+def verify_stage_evidence(doc, receipt, ctx, artifact_id, artifact_digest):
+    p = doc["proof"]
+    need(p["stage_artifact"] == artifact_id and p["stage_sha256"] == artifact_digest,
+         "Signer stage ID/digest differs from actual stage output")
+    j = api(f"actions/jobs/{p['stage_job']}")
+    a = api(f"actions/artifacts/{artifact_id}")
+    w = a["workflow_run"]
+    need(j["id"] == p["stage_job"] and j["run_id"] == ctx["run"]
+         and j["run_attempt"] == ctx["attempt"] and j["head_sha"] == ctx["commit"]
+         and j["name"] == "publish" and j["conclusion"] == "success"
+         and a["id"] == artifact_id and a["name"] == f"native-binding-stage-attempt-{ctx['attempt']}"
+         and a["expired"] is False and pos(a["size_in_bytes"]) and a["size_in_bytes"] <= MAX_STAGE_ZIP
+         and a["digest"] == "sha256:" + artifact_digest
+         and w["id"] == ctx["run"] and w["head_sha"] == ctx["commit"]
+         and w["repository_id"] == REPO_ID and w["head_repository_id"] == REPO_ID
+         and w["head_branch"] == "main" and j["started_at"] <= a["created_at"] <= j["completed_at"],
+         "Stage producer or artifact identity mismatch")
+    raw = gh("api", f"{BASE}/actions/artifacts/{artifact_id}/zip", cap=MAX_STAGE_ZIP)
+    need(len(raw) == a["size_in_bytes"] and sha(raw) == artifact_digest, "Stage artifact ZIP digest mismatch")
+    validate_stage_archive(raw, receipt, ctx, p["stage_receipt_sha256"])
+
+
+def verify_draft_actual_bytes(receipt, ctx):
+    """Privileged caller only: rehash all actual draft assets before promotion."""
+    table = {a["name"]: a for a in receipt["assets"]}
+    for name in names(ctx["tag"]):
+        a = table[name]
+        limit = 256 if name.endswith(".sha256") else 200 * 1024 * 1024
+        need(pos(a["id"]) and 0 < a["size"] <= limit, "Actual draft asset size outside bound")
+        raw = gh("api", "-H", "Accept: application/octet-stream", f"{BASE}/releases/assets/{a['id']}", cap=a["size"])
+        need(len(raw) == a["size"] and sha(raw) == a["digest"][7:], "Actual draft asset bytes mismatch")
+        if name.endswith(".sha256"):
+            installer = name.removesuffix(".sha256")
+            expected = (table[installer]["digest"][7:] + "  " + installer + "\n").encode("ascii")
+            need(raw == expected, "Actual draft sidecar does not identify exact installer")
+
+
 def get_draft(receipt, ctx, notes, additional=()):
     current_identity(ctx)
     return draft_check(api(f"releases/{receipt['release_id']}"), api("releases/latest"),
@@ -373,10 +478,12 @@ def finalize():
     validate_receipt(receipt, ctx)
     notes = (ROOT / "release-notes" / (ctx["tag"] + ".md")).read_text()
     ident(env["ATTESTATION_ID"])
+    stage_id = ident(env["STAGE_ARTIFACT_ID"])
+    stage_digest = env["STAGE_ARTIFACT_DIGEST"].removeprefix("sha256:")
     artifact = ident(env["SIGNED_ARTIFACT_ID"])
     digest = env["SIGNED_ARTIFACT_DIGEST"].removeprefix("sha256:")
     manifest_sha, bundle_sha = env["MANIFEST_SHA"], env["BUNDLE_SHA"]
-    need(all(HEX64.fullmatch(x) for x in (digest, manifest_sha, bundle_sha)), "Invalid signer output digest")
+    need(all(HEX64.fullmatch(x) for x in (digest, manifest_sha, bundle_sha, stage_digest)), "Invalid signer output digest")
     get_draft(receipt, ctx, notes)
     a = api(f"actions/artifacts/{artifact}")
     w = a["workflow_run"]
@@ -399,7 +506,10 @@ def finalize():
                     "--cert-oidc-issuer", "https://token.actions.githubusercontent.com",
                     "--deny-self-hosted-runners", "--format", "json")
         verify_result(result, data[MANIFEST], ctx)
+        verify_stage_evidence(doc, receipt, ctx, stage_id, stage_digest)
         verify_installed_evidence(doc, ctx)
+        get_draft(receipt, ctx, notes)
+        verify_draft_actual_bytes(receipt, ctx)
         get_draft(receipt, ctx, notes)
         added = []
         prior = receipt["assets"]
@@ -420,6 +530,8 @@ def main():
         notes = pathlib.Path(sys.argv[5]).read_text()
         ctx = context()
         receipt = make_receipt(draft, latest, assets, ctx, notes)
+        get_draft(receipt, ctx, notes)
+        write_stage_artifact(receipt, ctx, ROOT / STAGE_DIR, pathlib.Path.cwd())
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
             out.write("receipt=" + json.dumps(receipt, separators=(",", ":")) + "\n")
             out.write("draft_ready=true\n")
