@@ -1,0 +1,90 @@
+name: Срез binding handoff rehearsal (NON-AUTHORITY)
+
+on:
+  push:
+    branches: [ci/binding-handoff-rehearsal]
+    paths:
+      - ".github/workflows/binding-handoff-rehearsal.yml"
+      - "scripts/signed-stage-readback-rehearsal.py"
+      - "scripts/signed-handoff-verify-rehearsal.py"
+      - "scripts/signed_release.py"
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.repository == 'native-rs/srez' && github.repository_id == '1491166455' && github.repository_owner_id == '367345899' && github.ref == 'refs/heads/ci/binding-handoff-rehearsal' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Existing stage/finalizer read access to a locked unpublished draft;
+    # every API request in this rehearsal is GET. No OIDC or attestation.
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      stage_artifact_id: ${{ steps.stage.outputs.artifact-id }}
+      stage_artifact_digest: ${{ steps.stage.outputs.artifact-digest }}
+      ledger_id: ${{ steps.ledger.outputs.artifact-id }}
+      ledger_digest: ${{ steps.ledger.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: GET-only verify actual draft and create nonauthorizing fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/signed-stage-readback-rehearsal.py
+      - name: Upload exact same-attempt fixture
+        uses: actions/upload-artifact@v4
+        id: stage
+        with:
+          name: native-binding-stage-attempt-${{ github.run_attempt }}
+          path: binding-release-stage/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload separate original draft nonauthority ledger
+        uses: actions/upload-artifact@v4
+        id: ledger
+        with:
+          name: native-binding-stage-rehearsal-ledger-attempt-${{ github.run_attempt }}
+          path: native-binding-stage-rehearsal-ledger.json
+          if-no-files-found: error
+          retention-days: 7
+
+  handoff-canary:
+    needs: publish
+    if: github.repository == 'native-rs/srez' && github.repository_id == '1491166455' && github.repository_owner_id == '367345899' && github.ref == 'refs/heads/ci/binding-handoff-rehearsal' && github.event_name == 'push'
+    permissions:
+      contents: read
+      actions: read
+      attestations: write
+      id-token: write
+    uses: native-rs/sdk/.github/workflows/binding-handoff-rehearsal.yml@57cab52fb99c7e159f3c016d4abea1f212c377d5
+
+  verify-handoff:
+    needs: [publish, handoff-canary]
+    if: github.repository == 'native-rs/srez' && github.repository_id == '1491166455' && github.repository_owner_id == '367345899' && github.ref == 'refs/heads/ci/binding-handoff-rehearsal' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Independently verify signed nonauthority fixture and unchanged draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGE_ARTIFACT_ID: ${{ needs.publish.outputs.stage_artifact_id }}
+          STAGE_ARTIFACT_DIGEST: ${{ needs.publish.outputs.stage_artifact_digest }}
+          LEDGER_ARTIFACT_ID: ${{ needs.publish.outputs.ledger_id }}
+          LEDGER_ARTIFACT_DIGEST: ${{ needs.publish.outputs.ledger_digest }}
+          TEST_SIGNED_ARTIFACT_ID: ${{ needs.handoff-canary.outputs.artifact_id }}
+          TEST_SIGNED_ARTIFACT_DIGEST: ${{ needs.handoff-canary.outputs.artifact_digest }}
+          TEST_MANIFEST_SHA: ${{ needs.handoff-canary.outputs.manifest_sha }}
+          TEST_BUNDLE_SHA: ${{ needs.handoff-canary.outputs.bundle_sha }}
+          TEST_SIGNER_SHA: ${{ needs.handoff-canary.outputs.signer_sha }}
+          TEST_ATTESTATION_ID: ${{ needs.handoff-canary.outputs.attestation_id }}
+        run: python3 scripts/signed-handoff-verify-rehearsal.py
